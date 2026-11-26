@@ -10,6 +10,7 @@ import os
 import re
 import sys
 import urllib.parse
+import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from email.mime.text import MIMEText
@@ -499,8 +500,9 @@ st.markdown(
 )
 
 
+PALETA_PADRAO = "Grafite"
 COLOR_PALETTES = {
-    "Camargos": {
+    "Grafite": {
         "ink": "#000000", "muted": "#4a4a4a", "faint": "#8a8a8a",
         "line": "#e2e2e2", "line-strong": "#cccccc",
         "paper": "#f7f7f5", "surface": "#ffffff",
@@ -539,7 +541,7 @@ COLOR_PALETTES = {
 }
 
 if "color_palette" not in st.session_state:
-    st.session_state.color_palette = "Camargos"
+    st.session_state.color_palette = PALETA_PADRAO
 
 _active_palette = COLOR_PALETTES[st.session_state.color_palette]
 st.markdown(
@@ -622,16 +624,15 @@ def _ultima_consulta_row_style(row: pd.Series) -> list[str]:
     return [color if col == "Última consulta" else "" for col in row.index]
 
 
-RESPONSAVEL_CORES = {
-    "Sibylla Naoum": "#ece1f7",
-    "Gabriella": "#dff1e8",
-    "Ana Laura": "#fde8d3",
-}
+CORES_RESPONSAVEL = ("#ece1f7", "#dff1e8", "#fde8d3", "#e1ecf7", "#f7e1ea", "#eef2d8", "#e4f3f2", "#f3e9dc")
 
 
 def _cor_responsavel(valor: str) -> str:
-    cor = RESPONSAVEL_CORES.get(valor)
-    return f"background-color:{cor};" if cor else ""
+    """Cor fixa por pessoa, derivada do nome (a mesma pessoa tem sempre a mesma cor)."""
+    if not valor or valor == "não informado":
+        return ""
+    cor = CORES_RESPONSAVEL[zlib.crc32(valor.strip().lower().encode("utf-8")) % len(CORES_RESPONSAVEL)]
+    return f"background-color:{cor};"
 
 
 def estilizar_responsavel(df: pd.DataFrame):
@@ -1365,7 +1366,7 @@ def show_edit_credencial_dialog(index: int) -> None:
         cred_emails = st.text_area(
             "E-mail(s) remetente para solicitação de renovação (separados por vírgula)",
             value=", ".join(item.get("emails") or []),
-            placeholder="ex.: diad@inas.df.gov.br, contato@orgao.gov.br",
+            placeholder="ex.: protocolo@orgao.gov.br, contato@orgao.gov.br",
             key="cred_edit_emails",
         )
         save_col, remove_col = st.columns(2)
@@ -1976,10 +1977,10 @@ DJE_CNPJ_NOT_IMPLEMENTED_MSG = (
 )
 
 
-DJEN_PROCESSOS_EXEMPLO_CNPJ = [
-    "0012045-88.2025.8.26.0100",
-    "0803312-40.2024.8.19.0001",
-    "1004521-19.2026.4.01.3400",
+DJEN_PROCESSOS_EXEMPLO_CNPJ = [  # números fictícios, só para a visualização ilustrativa
+    "0000001-00.2025.8.00.0000",
+    "0000002-00.2025.8.00.0000",
+    "0000003-00.2025.8.00.0000",
 ]
 
 
@@ -2039,27 +2040,9 @@ def consultar_dje_cnpj(cnpj_item: dict, *, silent: bool = False) -> tuple[bool, 
 
 
 if "processes" not in st.session_state:
-    st.session_state.processes = [
-        {"number": "1031108-73.2025.4.01.3400", "label": "Express Brasília Hospedagem e Turismo S/A", "responsavel": "Sibylla Naoum"},
-        {"number": "0744280-11.2021.8.07.0001", "label": "Express Brasília Hospedagem e Turismo S/A", "responsavel": "Gabriella"},
-        {"number": "0735376-78.2026.8.07.0016", "label": "H Plus Administração e Hotelaria Ltda", "responsavel": "Ana Laura"},
-        {"number": "0730641-62.2017.8.07.0001", "label": "H Plus Administração e Hotelaria Ltda", "responsavel": "Sibylla Naoum"},
-    ]
+    st.session_state.processes = []
 if "monitored_cnpjs" not in st.session_state:
-    st.session_state.monitored_cnpjs = [
-        {
-            "cnpj": "01652106000132",
-            "label": "Express Brasília Hospedagem e Turismo S/A",
-            "interessado": "Diretoria Financeira",
-            "responsavel": "Gabriella",
-        },
-        {
-            "cnpj": "05217384000151",
-            "label": "H Plus Administração e Hotelaria Ltda",
-            "interessado": "Departamento Jurídico",
-            "responsavel": "Ana Laura",
-        },
-    ]
+    st.session_state.monitored_cnpjs = []
 if "djen_results" not in st.session_state:
     st.session_state.djen_results = {}
 if "datajud_results" not in st.session_state:
@@ -2071,171 +2054,13 @@ if "djen_cnpj_results" not in st.session_state:
 if "cnpj_query_timestamps" not in st.session_state:
     st.session_state.cnpj_query_timestamps = {}
 if "sei_processes" not in st.session_state:
-    st.session_state.sei_processes = [
-        {
-            "number": "04001-00006993/2025-40",
-            "org": "Governo do Distrito Federal",
-            "interessado": "Construtora Planalto Ltda",
-            "responsavel": "Sibylla Naoum",
-            "sistema_origem": "SEI",
-            "forma_acesso": "Restrito",
-            "link": "",
-            "movements": [],
-            "last_query": None,
-        },
-        {
-            "number": "58000-00012345/2025-71",
-            "org": "Ministério do Esporte",
-            "interessado": "Confederação Brasileira de Handebol",
-            "responsavel": "Gabriella",
-            "sistema_origem": "SEI",
-            "forma_acesso": "Restrito",
-            "link": "",
-            "movements": [],
-            "last_query": None,
-        },
-        {
-            "number": "04001-00007300/2025-88",
-            "org": "Governo do Distrito Federal",
-            "interessado": "Consórcio Vias DF",
-            "responsavel": "Ana Laura",
-            "sistema_origem": "SEI",
-            "forma_acesso": "Restrito",
-            "link": "",
-            "movements": [],
-            "last_query": None,
-        },
-        {
-            "number": "58000-00012999/2025-05",
-            "org": "Ministério do Esporte",
-            "interessado": "Federação de Vôlei de Praia do DF",
-            "responsavel": "Sibylla Naoum",
-            "sistema_origem": "SEI",
-            "forma_acesso": "Restrito",
-            "link": "",
-            "movements": [],
-            "last_query": None,
-        },
-        {
-            "number": "04001-00007555/2025-20",
-            "org": "Governo do Distrito Federal",
-            "interessado": "Construtora Planalto Ltda",
-            "responsavel": "Gabriella",
-            "sistema_origem": "SEI",
-            "forma_acesso": "Restrito",
-            "link": "",
-            "movements": [],
-            "last_query": None,
-        },
-        {
-            "number": "58000-00013500/2025-40",
-            "org": "Ministério do Esporte",
-            "interessado": "Confederação Brasileira de Atletismo",
-            "responsavel": "Ana Laura",
-            "sistema_origem": "SEI",
-            "forma_acesso": "Restrito",
-            "link": "",
-            "movements": [],
-            "last_query": None,
-        },
-        {
-            "number": "00220-00006906/2024-56",
-            "org": "Governo do Distrito Federal",
-            "interessado": "Consórcio Vias DF",
-            "responsavel": "Sibylla Naoum",
-            "sistema_origem": "SEI",
-            "forma_acesso": "Consulta pública",
-            "link": "",
-            "movements": [],
-            "last_query": None,
-        },
-    ]
+    st.session_state.sei_processes = []
 if "tcu_processes" not in st.session_state:
-    st.session_state.tcu_processes = [
-        {
-            "number": "010.139/2026-5",
-            "tipo": "Prestação de contas",
-            "interessado": "Confederação Brasileira de Ginástica",
-            "responsavel": "Gabriella",
-            "conecta_url": "",
-            "movements": [],
-            "movements_conecta": [],
-            "last_query": None,
-        },
-        {
-            "number": "006.971/2026-1",
-            "tipo": "Convênio",
-            "interessado": "Consórcio Vias DF",
-            "responsavel": "Ana Laura",
-            "conecta_url": "",
-            "movements": [],
-            "movements_conecta": [],
-            "last_query": None,
-        },
-        {
-            "number": "003.060/2026-8",
-            "tipo": "Sancionador",
-            "interessado": "Construtora Planalto Ltda",
-            "responsavel": "Sibylla Naoum",
-            "conecta_url": "",
-            "movements": [],
-            "movements_conecta": [],
-            "last_query": None,
-        },
-    ]
+    st.session_state.tcu_processes = []
 if "tcu_push_processed_ids" not in st.session_state:
     st.session_state.tcu_push_processed_ids = set()
 if "credenciais" not in st.session_state:
-    st.session_state.credenciais = [
-        {
-            "nome": "Link GDF · processo 6993",
-            "org": "Governo do Distrito Federal",
-            "processo": "04001-00006993/2025-40",
-            "link": "http://sei.df.gov.br/sei/processo_acesso_externo_consulta.php?id_acesso_externo=2442842&infra_hash=f930b708871a3a2490e540fef130a96a",
-            "validade": date.today() + timedelta(days=10),
-            "emails": ["diad@inas.df.gov.br"],
-        },
-        {
-            "nome": "Link Min. Esporte · processo 12345",
-            "org": "Ministério do Esporte",
-            "processo": "58000-00012345/2025-71",
-            "link": "https://sei.esporte.gov.br/sei/processo_acesso_externo_consulta.php?id_acesso_externo=999001&infra_hash=exemplo1",
-            "validade": date(2027, 3, 15),
-            "emails": ["camargosadvogados@gmail.com"],
-        },
-        {
-            "nome": "Link GDF · processo 7300",
-            "org": "Governo do Distrito Federal",
-            "processo": "04001-00007300/2025-88",
-            "link": "http://sei.df.gov.br/sei/processo_acesso_externo_consulta.php?id_acesso_externo=999002&infra_hash=exemplo2",
-            "validade": date(2026, 12, 1),
-            "emails": ["camargosadvogados@gmail.com"],
-        },
-        {
-            "nome": "Link Min. Esporte · processo 12999",
-            "org": "Ministério do Esporte",
-            "processo": "58000-00012999/2025-05",
-            "link": "https://sei.esporte.gov.br/sei/processo_acesso_externo_consulta.php?id_acesso_externo=999003&infra_hash=exemplo3",
-            "validade": date.today() - timedelta(days=15),
-            "emails": ["camargosadvogados@gmail.com"],
-        },
-        {
-            "nome": "Link GDF · processo 7555",
-            "org": "Governo do Distrito Federal",
-            "processo": "04001-00007555/2025-20",
-            "link": "http://sei.df.gov.br/sei/processo_acesso_externo_consulta.php?id_acesso_externo=999004&infra_hash=exemplo4",
-            "validade": date.today() - timedelta(days=40),
-            "emails": ["camargosadvogados@gmail.com"],
-        },
-        {
-            "nome": "Link Min. Esporte · processo 13500",
-            "org": "Ministério do Esporte",
-            "processo": "58000-00013500/2025-40",
-            "link": "https://sei.esporte.gov.br/sei/processo_acesso_externo_consulta.php?id_acesso_externo=999005&infra_hash=exemplo5",
-            "validade": date.today() + timedelta(days=180),
-            "emails": ["camargosadvogados@gmail.com"],
-        },
-    ]
+    st.session_state.credenciais = []
 if "email_sender_config" not in st.session_state:
     st.session_state.email_sender_config = {
         "oauth_account": None,  # credenciais OAuth (JSON) depois de conectar a conta Google
@@ -2319,7 +2144,7 @@ if "auth_credenciais" not in st.session_state:
         },
     ]
 
-SEI_ORGAOS_DEFAULT = ["Ministério do Esporte", "Governo do Distrito Federal"]
+SEI_ORGAOS_DEFAULT: list[str] = []  # cada escritório cadastra os próprios órgãos
 if "sei_orgaos" not in st.session_state:
     st.session_state.sei_orgaos = list(SEI_ORGAOS_DEFAULT)
 SEI_FORMAS_ACESSO = ["Restrito", "Consulta pública"]
@@ -3139,14 +2964,14 @@ def show_settings_dialog() -> None:
 
 if "firm_profile" not in st.session_state:
     st.session_state.firm_profile = {
-        "usuario": "Sibylla Naoum",
-        "nome": "Camargos Advogados",
-        "cnpj": "12.345.678/0001-90",
-        "endereco": "SHIS QI 5, Bloco A, Sala 302 · Lago Sul, Brasília/DF",
-        "area_atuacao": "Direito Administrativo e Desportivo",
-        "telefone": "(61) 99999-9999",
-        "email": "camargosadvogados@gmail.com",
-        "logo": load_logo_data_uri("cmsadvogados_logo.jpg"),
+        "usuario": "",
+        "nome": "",
+        "cnpj": "",
+        "endereco": "",
+        "area_atuacao": "",
+        "telefone": "",
+        "email": "",
+        "logo": None,
     }
 
 
@@ -3157,7 +2982,7 @@ def show_profile_dialog() -> None:
         st.image(profile["logo"], width=72)
     logo_upload = st.file_uploader("Logo do escritório", type=["png", "jpg", "jpeg"], key="firm_logo_upload")
     with st.form("firm_profile_form"):
-        usuario = st.text_input("Nome do Usuário", value=profile.get("usuario", ""), placeholder="Ex.: Dra. Camargos")
+        usuario = st.text_input("Nome do Usuário", value=profile.get("usuario", ""), placeholder="Ex.: Dra. Maria Silva")
         nome = st.text_input("Nome do Escritório", value=profile.get("nome", ""))
         cnpj = st.text_input("CNPJ", value=profile.get("cnpj", ""), placeholder="00.000.000/0000-00")
         endereco = st.text_input("Endereço", value=profile.get("endereco", ""), placeholder="Ex.: Av. Paulista, 1000 · São Paulo/SP")
@@ -3231,7 +3056,7 @@ def _padroes_estado(perfil: dict, usuario: dict) -> dict[str, Callable]:
         "alerta_vencimento_dias": lambda: 10,
         "auth_credenciais": _auth_credenciais_vazias,
         "email_sender_config": lambda: {"oauth_account": None},
-        "color_palette": lambda: "Camargos",
+        "color_palette": lambda: PALETA_PADRAO,
         "notifications_enabled": lambda: True,
     }
 
@@ -3273,6 +3098,8 @@ if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
     if _chaves_ilegiveis:
         st.toast("Alguns dados salvos não puderam ser lidos e foram mantidos sem alteração no banco.",
                  icon=":material/warning:")
+    if st.session_state.color_palette not in COLOR_PALETTES:  # paleta salva que deixou de existir
+        st.session_state.color_palette = PALETA_PADRAO
     if COLOR_PALETTES.get(st.session_state.color_palette) is not _active_palette:
         st.rerun()  # a paleta salva é diferente da aplicada no topo desta execução
 
