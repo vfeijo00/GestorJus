@@ -54,6 +54,7 @@ CHAVES_USUARIO = (
     "email_sender_config",
     "color_palette",
     "notifications_enabled",
+    "primeiros_passos_ocultos",
 )
 CHAVES_CIFRADAS = frozenset({"auth_credenciais", "email_sender_config"})
 

@@ -5,6 +5,7 @@ import copy
 import functools
 import html
 import json
+import logging
 import mimetypes
 import os
 import re
@@ -15,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from email.mime.text import MIMEText
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 import pandas as pd
 import streamlit as st
@@ -73,8 +74,12 @@ CONECTOR_DESATIVADO_MSG = "Conector desativado nesta versão."
 
 from comunica_client import ComunicaClient, ComunicaError  # noqa: E402
 from datajud_client import DataJudClient, DataJudConfigError, DataJudError, NumeroProcessoCNJ  # noqa: E402
+import db  # noqa: E402
 import persistencia  # noqa: E402
+import onboarding  # noqa: E402
 import telas_acesso  # noqa: E402
+
+logger = logging.getLogger(__name__)
 
 
 def _salvar_estado() -> None:
@@ -330,6 +335,50 @@ st.markdown(
         background:var(--surface); border:1px solid var(--line-strong); color:var(--muted) !important; font-weight:600;
     }
     div[class*="st-key-logout_button_wrap"] button:disabled { opacity:.7; cursor:not-allowed; }
+
+    div[class*="st-key-equipe_button_wrap"] { width:100%; }
+    div[class*="st-key-equipe_button_wrap"] button {
+        background:var(--surface); border:1px solid var(--line-strong); color:var(--ink) !important; font-weight:600;
+    }
+
+    /* Primeiros passos (Home) */
+    .block-container:has(.st-key-primeiros_passos) .welcome-screen { min-height:0; margin-top:3.5rem; }
+    .st-key-primeiros_passos { max-width:640px; margin:1.6rem 0 0; padding:1.2rem 1.3rem 1rem; background:var(--surface);
+        border:1px solid rgba(205,214,207,.55); border-radius:18px;
+        box-shadow:0 1px 2px rgba(23,35,43,.04), 0 18px 40px -28px rgba(23,35,43,.28); animation:pp-subir .45s ease both; }
+    .st-key-pp_topo { justify-content:space-between; }
+    .pp-contagem { font:800 17px Manrope; color:var(--ink); margin-top:.2rem; }
+    .pp-barra { height:6px; border-radius:99px; background:#eef1ec; overflow:hidden; margin:.1rem 0 .6rem; }
+    .pp-barra > div { height:100%; border-radius:99px; background:linear-gradient(90deg, var(--teal), #35b3a2);
+        transition:width .5s cubic-bezier(.2,.8,.2,1); }
+    [class*="st-key-pp_item_"] { justify-content:space-between; padding:.55rem .65rem; border-radius:12px;
+        transition:background .15s ease; }
+    [class*="st-key-pp_item_"]:hover { background:#f6f7f3; }
+    .pp-item { display:flex; align-items:center; gap:.75rem; }
+    .pp-bolinha { width:26px; height:26px; border-radius:50%; flex:none; display:grid; place-items:center;
+        background:#eef1ec; color:var(--muted); font:700 12px Manrope; }
+    .pp-item.atual .pp-bolinha { background:var(--teal); color:#fff; box-shadow:0 0 0 4px var(--mint); }
+    .pp-item.feito .pp-bolinha { background:var(--mint); color:var(--teal-dark); }
+    .pp-titulo { font:700 14px Manrope; color:var(--ink); }
+    .pp-texto { font:12.5px/1.45 Manrope; color:var(--muted); }
+    .pp-item.feito .pp-titulo { color:var(--faint); text-decoration:line-through; text-decoration-color:var(--line-strong); }
+    .pp-item.feito .pp-texto { display:none; }
+    [class*="st-key-pp_item_"] button { white-space:nowrap; }
+    @keyframes pp-subir { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
+
+    [data-testid="stButtonGroup"] button[data-selected="true"] { background:var(--mint) !important;
+        border-color:var(--teal) !important; }
+    [data-testid="stButtonGroup"] button[data-selected="true"] p,
+    [data-testid="stButtonGroup"] button[data-selected="true"] span { color:var(--teal-dark) !important; font-weight:700; }
+    .st-key-perfil_form_wrap div[data-testid="stForm"] { border:none; padding:0; background:transparent; }
+
+    /* Equipe (diálogo) */
+    [class*="st-key-equipe_membro_"], [class*="st-key-equipe_convite_"] { justify-content:space-between;
+        padding:.55rem .75rem; border:1px solid var(--line); border-radius:12px; margin-bottom:.35rem; }
+    .equipe-linha { font:13.5px Manrope; color:var(--ink); }
+    .equipe-linha div { color:var(--muted); font-size:12px; }
+    .equipe-selo { margin-left:.45rem; font:600 10px 'DM Mono'; letter-spacing:.6px; text-transform:uppercase;
+        color:var(--teal-dark); background:var(--mint); border-radius:99px; padding:.1rem .5rem; }
 
     /* Typography helpers */
     .eyebrow { color:var(--teal); font:600 10.5px 'DM Mono'; letter-spacing:1.2px; text-transform:uppercase; }
@@ -2975,44 +3024,323 @@ if "firm_profile" not in st.session_state:
     }
 
 
-@dialogo("Perfil do escritório")
+def _opcao_ou_none(opcoes: Iterable, valor):
+    """Índice para st.selectbox (None quando o valor salvo não está entre as opções)."""
+    opcoes = list(opcoes)
+    return opcoes.index(valor) if valor in opcoes else None
+
+
+def _sou_admin() -> bool:
+    return (st.session_state.get("_perfil") or {}).get("papel") == "admin"
+
+
+@dialogo("Perfil do escritório", width="large")
 def show_profile_dialog() -> None:
     profile = st.session_state.firm_profile
+    perfil = st.session_state.get("_perfil") or {}
+    admin = perfil.get("papel") == "admin"
     if profile.get("logo"):
         st.image(profile["logo"], width=72)
-    logo_upload = st.file_uploader("Logo do escritório", type=["png", "jpg", "jpeg"], key="firm_logo_upload")
-    with st.form("firm_profile_form"):
-        usuario = st.text_input("Nome do Usuário", value=profile.get("usuario", ""), placeholder="Ex.: Dra. Maria Silva")
-        nome = st.text_input("Nome do Escritório", value=profile.get("nome", ""))
-        cnpj = st.text_input("CNPJ", value=profile.get("cnpj", ""), placeholder="00.000.000/0000-00")
+    logo_upload = st.file_uploader("Logo do escritório", type=["png", "jpg", "jpeg"], key="firm_logo_upload",
+                                   max_upload_size=2)
+    with st.container(key="perfil_form_wrap"), st.form("firm_profile_form", border=False):
+        st.markdown('<div class="eyebrow">ESCRITÓRIO</div>', unsafe_allow_html=True)
+        if not admin:
+            st.caption("Só quem administra o escritório pode mudar o nome, o CNPJ, o porte e a atuação.")
+        nome = st.text_input("Nome do Escritório", value=profile.get("nome", ""), disabled=not admin)
+        cnpj_col, uf_col = st.columns([2, 1])
+        with cnpj_col:
+            cnpj = st.text_input("CNPJ", value=profile.get("cnpj", ""), placeholder="00.000.000/0000-00",
+                                 disabled=not admin)
+        with uf_col:
+            uf = st.selectbox("Estado principal", onboarding.UFS, placeholder="UF", disabled=not admin,
+                              index=_opcao_ou_none(onboarding.UFS, perfil.get("escritorio_uf")))
         endereco = st.text_input("Endereço", value=profile.get("endereco", ""), placeholder="Ex.: Av. Paulista, 1000 · São Paulo/SP")
-        area_atuacao = st.text_input("Área de Atuação", value=profile.get("area_atuacao", ""), placeholder="Ex.: Direito Administrativo e Esportivo")
         tel_col, email_col = st.columns(2)
         with tel_col:
             telefone = st.text_input("Telefone", value=profile.get("telefone", ""), placeholder="(00) 00000-0000")
         with email_col:
             email = st.text_input("E-mail", value=profile.get("email", ""), placeholder="contato@escritorio.com.br")
+
+        adv_col, func_col, cli_col = st.columns(3)
+        faixas = (
+            (adv_col, "Advogados", onboarding.FAIXAS_ADVOGADOS, "faixa_advogados"),
+            (func_col, "Equipe total", onboarding.FAIXAS_FUNCIONARIOS, "faixa_funcionarios"),
+            (cli_col, "Clientes ativos", onboarding.FAIXAS_CLIENTES, "faixa_clientes"),
+        )
+        escolhas_faixa = {}
+        for coluna, rotulo, opcoes, campo in faixas:
+            with coluna:
+                escolhas_faixa[campo] = st.selectbox(
+                    rotulo, list(opcoes), format_func=opcoes.get, placeholder="Selecione", disabled=not admin,
+                    index=_opcao_ou_none(opcoes, perfil.get(campo)),
+                )
+        areas = st.pills("Áreas de atuação", onboarding.AREAS_ATUACAO, selection_mode="multi",
+                         default=[a for a in (perfil.get("escritorio_areas") or []) if a in onboarding.AREAS_ATUACAO],
+                         disabled=not admin)
+        sistemas = st.pills("Sistemas que vocês usam", list(onboarding.SISTEMAS), selection_mode="multi",
+                            format_func=onboarding.SISTEMAS.get, disabled=not admin,
+                            default=[s for s in (perfil.get("escritorio_sistemas") or []) if s in onboarding.SISTEMAS])
+
+        st.markdown('<div class="eyebrow" style="margin-top:.8rem">VOCÊ</div>', unsafe_allow_html=True)
+        usuario = st.text_input("Nome do Usuário", value=profile.get("usuario", ""), placeholder="Ex.: Dra. Maria Silva")
+        cargo_col, oab_col, oab_uf_col = st.columns([1.4, 1, .8])
+        with cargo_col:
+            cargo = st.selectbox("Cargo", list(onboarding.CARGOS), format_func=onboarding.CARGOS.get,
+                                 placeholder="Selecione", index=_opcao_ou_none(onboarding.CARGOS, perfil.get("cargo")))
+        with oab_col:
+            oab_numero = st.text_input("Número da OAB", value=perfil.get("oab_numero") or "", max_chars=10)
+        with oab_uf_col:
+            oab_uf = st.selectbox("UF da OAB", onboarding.UFS, placeholder="UF",
+                                  index=_opcao_ou_none(onboarding.UFS, perfil.get("oab_uf")))
         save = st.form_submit_button("Salvar", type="primary", use_container_width=True)
-    if save:
-        if not nome.strip():
-            st.warning("Informe o nome do escritório.")
+    if not save:
+        return
+
+    dados = onboarding.DadosOnboarding(
+        nome_escritorio=nome, nome_usuario=usuario, cargo=cargo, uf=uf, cnpj=cnpj,
+        oab_numero=oab_numero, oab_uf=oab_uf, areas_atuacao=list(areas or []), sistemas=list(sistemas or []),
+        **escolhas_faixa,
+    )
+    problemas = dados.problemas()
+    if not nome.strip():
+        st.warning("Informe o nome do escritório.")
+        return
+    if problemas:
+        st.warning(" ".join(problemas.values()))
+        return
+    pacote = dados.para_salvar(pulado=False)
+
+    logo_data_url = profile.get("logo")
+    if logo_upload is not None:
+        if len(logo_upload.getvalue()) > onboarding.LOGO_MAX_BYTES:
+            st.warning("O logo pode ter até 2 MB.")
+            return
+        encoded = base64.b64encode(logo_upload.getvalue()).decode("ascii")
+        logo_data_url = f"data:{logo_upload.type};base64,{encoded}"
+    area_texto = ", ".join(pacote["areas_atuacao"]) or (profile.get("area_atuacao", "") if not areas else "")
+    st.session_state.firm_profile = {
+        "usuario": usuario.strip(),
+        "nome": nome.strip(),
+        "cnpj": onboarding.formatar_cnpj(pacote["cnpj"] or ""),
+        "endereco": endereco.strip(),
+        "area_atuacao": area_texto,
+        "telefone": telefone.strip(),
+        "email": email.strip(),
+        "logo": logo_data_url,
+    }
+    if perfil.get("id"):
+        try:
+            if admin:
+                db.atualizar_escritorio(perfil["escritorio_id"], pacote)
+            db.atualizar_dados_pessoais(perfil["id"], pacote)
+            st.session_state["_perfil"] = db.obter_perfil(perfil["id"]) or perfil
+        except Exception:
+            logger.exception("Falha ao salvar o perfil do escritório no banco")
+            st.toast("O perfil foi atualizado aqui, mas não foi possível salvar tudo no banco agora.",
+                     icon=":material/cloud_off:")
+    st.success("Perfil atualizado.")
+    st.rerun()
+
+
+_EQUIPE_RESUMO = "_equipe_resumo"  # {"membros": n, "convites": n}, para a lista de primeiros passos
+
+
+@dialogo("Equipe do escritório", width="large")
+def show_equipe_dialog() -> None:
+    perfil = st.session_state.get("_perfil") or {}
+    admin = perfil.get("papel") == "admin"
+    try:
+        equipe = db.listar_equipe(perfil["escritorio_id"])
+    except Exception:
+        logger.exception("Falha ao carregar a equipe")
+        st.error("Não foi possível carregar a equipe agora. Tente de novo em instantes.")
+        return
+    st.session_state[_EQUIPE_RESUMO] = {"membros": len(equipe["membros"]), "convites": len(equipe["convites"])}
+
+    st.markdown('<div class="eyebrow">QUEM JÁ ESTÁ NO ESCRITÓRIO</div>', unsafe_allow_html=True)
+    for membro in equipe["membros"]:
+        with st.container(key=f"equipe_membro_{membro['id']}", horizontal=True, vertical_alignment="center"):
+            nome_membro = membro["nome"] or membro["email"]
+            detalhes = [membro["email"]] if membro["nome"] else []
+            if membro.get("cargo") in onboarding.CARGOS:
+                detalhes.append(onboarding.CARGOS[membro["cargo"]])
+            selo = '<span class="equipe-selo">admin</span>' if membro["papel"] == "admin" else ""
+            voce = " (você)" if membro["id"] == perfil.get("id") else ""
+            st.markdown(
+                f'<div class="equipe-linha"><b>{html.escape(nome_membro)}{voce}</b>{selo}'
+                f'<div>{html.escape(" · ".join(detalhes))}</div></div>',
+                unsafe_allow_html=True,
+            )
+            if admin and membro["id"] != perfil.get("id"):
+                if st.button("Remover", key=f"equipe_remover_{membro['id']}", type="tertiary",
+                             icon=":material/person_remove:"):
+                    db.remover_membro(perfil["escritorio_id"], membro["id"])
+                    st.rerun(scope="fragment")
+
+    if equipe["convites"]:
+        st.markdown('<div class="eyebrow" style="margin-top:1rem">CONVITES PENDENTES</div>', unsafe_allow_html=True)
+        for convite in equipe["convites"]:
+            with st.container(key=f"equipe_convite_{convite['id']}", horizontal=True, vertical_alignment="center"):
+                st.markdown(
+                    f'<div class="equipe-linha"><b>{html.escape(convite["email"])}</b>'
+                    f'<div>Convidado em {convite["criado_em"]:%d/%m/%Y}</div></div>',
+                    unsafe_allow_html=True,
+                )
+                if admin and st.button("Cancelar", key=f"equipe_cancelar_{convite['id']}", type="tertiary",
+                                       icon=":material/close:"):
+                    db.cancelar_convite(perfil["escritorio_id"], convite["id"])
+                    st.rerun(scope="fragment")
+
+    st.markdown('<div class="eyebrow" style="margin-top:1rem">CONVIDAR</div>', unsafe_allow_html=True)
+    if not admin:
+        st.caption("Só quem administra o escritório pode convidar pessoas.")
+        return
+    with st.form("equipe_convidar_form", border=False, clear_on_submit=True):
+        texto = st.text_area("E-mails", placeholder="maria@escritorio.com.br, joao@gmail.com", height=80,
+                             help="Separe por vírgula ou um por linha.")
+        enviar = st.form_submit_button("Convidar", type="primary", icon=":material/person_add:")
+    if enviar:
+        validos, invalidos = onboarding.ler_emails(texto)
+        if invalidos:
+            st.warning("E-mail inválido: " + ", ".join(invalidos[:3]))
+        elif not validos:
+            st.warning("Informe pelo menos um e-mail.")
+        elif len(validos) > onboarding.MAX_CONVITES:
+            st.warning(f"Convide até {onboarding.MAX_CONVITES} pessoas por vez.")
         else:
-            logo_data_url = profile.get("logo")
-            if logo_upload is not None:
-                encoded = base64.b64encode(logo_upload.getvalue()).decode("ascii")
-                logo_data_url = f"data:{logo_upload.type};base64,{encoded}"
-            st.session_state.firm_profile = {
-                "usuario": usuario.strip(),
-                "nome": nome.strip(),
-                "cnpj": cnpj.strip(),
-                "endereco": endereco.strip(),
-                "area_atuacao": area_atuacao.strip(),
-                "telefone": telefone.strip(),
-                "email": email.strip(),
-                "logo": logo_data_url,
-            }
-            st.success("Perfil atualizado.")
-            st.rerun()
+            criados = db.convidar(perfil["escritorio_id"], validos, perfil["id"])
+            st.session_state["_equipe_ultimo_convite"] = criados
+            st.rerun(scope="fragment")
+    criados = st.session_state.pop("_equipe_ultimo_convite", None)
+    if criados is not None:
+        if criados:
+            st.success(f"{criados} convite(s) criado(s).")
+        else:
+            st.info("Essas pessoas já estavam convidadas ou já fazem parte do escritório.")
+    st.caption("O GestorJus não manda e-mail: avise a pessoa. Mensagem pronta para copiar:")
+    st.code(f"Oi! Te convidei para o escritório {st.session_state.firm_profile.get('nome') or ''} no GestorJus. "
+            f"Entre em {telas_acesso.endereco_app()} com este e-mail para participar.", language=None, wrap_lines=True)
+
+
+# ---------------------------------------------------------------------------
+# Primeiros passos (Home): lista curta do que falta para o escritório tirar proveito do app.
+# Some quando tudo estiver feito ou quando a pessoa ocultar (fica salvo por usuário).
+# ---------------------------------------------------------------------------
+
+# Prioridade escolhida no onboarding -> passo que vai para o topo da lista.
+_PASSO_DA_PRIORIDADE = {"monitoramento": "processo", "painel": "processo", "acessos": "acessos", "emails": "gmail"}
+
+
+def _resumo_equipe(perfil: dict) -> dict:
+    if _EQUIPE_RESUMO not in st.session_state:
+        try:
+            equipe = db.listar_equipe(perfil["escritorio_id"])
+            st.session_state[_EQUIPE_RESUMO] = {"membros": len(equipe["membros"]),
+                                                "convites": len(equipe["convites"])}
+        except Exception:
+            logger.exception("Falha ao contar a equipe")
+            return {"membros": 1, "convites": 0}
+    return st.session_state[_EQUIPE_RESUMO]
+
+
+def _primeiros_passos(perfil: dict) -> list[dict]:
+    admin = perfil.get("papel") == "admin"
+    sistemas = perfil.get("escritorio_sistemas") or []
+    passos = []
+
+    if admin:
+        completo = bool(perfil.get("faixa_advogados") and perfil.get("escritorio_areas"))
+        passos.append({"chave": "perfil", "titulo": "Completar o perfil do escritório",
+                       "texto": "Porte, áreas de atuação e sistemas que vocês usam.", "feito": completo,
+                       "acao": "perfil"})
+    else:
+        passos.append({"chave": "perfil", "titulo": "Completar o seu perfil",
+                       "texto": "Cargo e número da OAB.", "feito": bool(perfil.get("cargo")), "acao": "perfil"})
+
+    # O conector destacado é o de um sistema que o escritório disse usar, se estiver ativo.
+    cadastraveis = [c for c in ("SEI", "DJe", "TCU") if conector_ativo(c)]
+    usados = [onboarding.CONECTOR_DO_SISTEMA[s] for s in sistemas if s in onboarding.CONECTOR_DO_SISTEMA]
+    alvo = next((c for c in usados if c in cadastraveis), cadastraveis[0] if cadastraveis else None)
+    if alvo:
+        tem_processo = bool(st.session_state.get("sei_processes") or st.session_state.get("processes")
+                            or st.session_state.get("tcu_processes"))
+        passos.append({"chave": "processo", "titulo": f"Cadastrar o primeiro processo do {alvo}",
+                       "texto": "O GestorJus passa a acompanhar as movimentações para você.",
+                       "feito": tem_processo, "acao": "Cadastro", "sistema": alvo})
+    if conector_ativo("DJe"):
+        passos.append({"chave": "cnpj", "titulo": "Monitorar um CNPJ no Diário (DJEN)",
+                       "texto": "Publicações em nome do escritório ou de clientes.",
+                       "feito": bool(st.session_state.get("monitored_cnpjs")), "acao": "Cadastro", "sistema": "DJe"})
+    passos.append({"chave": "acessos", "titulo": "Guardar o acesso a um sistema",
+                   "texto": "Senhas e contas ficam criptografadas.",
+                   "feito": any(item.get("valor") for item in st.session_state.get("auth_credenciais") or []),
+                   "acao": "Autenticações"})
+    passos.append({"chave": "gmail", "titulo": "Conectar o Gmail para avisar clientes",
+                   "texto": "Envie pedidos e avisos direto pelo app.",
+                   "feito": bool((st.session_state.get("email_sender_config") or {}).get("oauth_account")),
+                   "acao": "Autenticações"})
+    if admin:
+        resumo = _resumo_equipe(perfil)
+        passos.append({"chave": "equipe", "titulo": "Convidar um colega",
+                       "texto": "Todos do escritório veem os mesmos processos e prazos.",
+                       "feito": resumo["membros"] > 1 or resumo["convites"] > 0, "acao": "equipe"})
+
+    primeiro = _PASSO_DA_PRIORIDADE.get(perfil.get("prioridade_inicial") or "")
+    passos.sort(key=lambda passo: passo["chave"] != primeiro)  # estável: o resto mantém a ordem
+    return passos
+
+
+def _executar_passo(passo: dict) -> None:
+    if passo["acao"] == "perfil":
+        show_profile_dialog()
+    elif passo["acao"] == "equipe":
+        st.session_state.pop(_EQUIPE_RESUMO, None)
+        show_equipe_dialog()
+    else:
+        st.session_state.active_module = passo["acao"]
+        if passo.get("sistema"):
+            st.session_state.cadastro_sistema = passo["sistema"]
+        st.rerun()
+
+
+def render_primeiros_passos(perfil: dict) -> None:
+    if st.session_state.get("primeiros_passos_ocultos"):
+        return
+    passos = _primeiros_passos(perfil)
+    feitos = sum(passo["feito"] for passo in passos)
+    if feitos == len(passos):
+        return
+    pendente_atual = next(passo["chave"] for passo in passos if not passo["feito"])
+    with st.container(key="primeiros_passos"):
+        with st.container(key="pp_topo", horizontal=True, vertical_alignment="center"):
+            st.markdown(
+                f'<div class="pp-cabecalho"><div class="eyebrow">PRIMEIROS PASSOS</div>'
+                f'<div class="pp-contagem">{feitos} de {len(passos)} concluídos</div></div>',
+                unsafe_allow_html=True,
+            )
+            if st.button("Ocultar", key="pp_ocultar", type="tertiary", icon=":material/visibility_off:"):
+                st.session_state.primeiros_passos_ocultos = True
+                st.rerun()
+        st.markdown(
+            f'<div class="pp-barra"><div style="width:{round(100 * feitos / len(passos))}%"></div></div>',
+            unsafe_allow_html=True,
+        )
+        for indice, passo in enumerate(passos, start=1):
+            classe = "feito" if passo["feito"] else ("atual" if passo["chave"] == pendente_atual else "")
+            with st.container(key=f"pp_item_{passo['chave']}", horizontal=True, vertical_alignment="center"):
+                marca = "✓" if passo["feito"] else str(indice)
+                st.markdown(
+                    f'<div class="pp-item {classe}"><span class="pp-bolinha">{marca}</span><div>'
+                    f'<div class="pp-titulo">{html.escape(passo["titulo"])}</div>'
+                    f'<div class="pp-texto">{html.escape(passo["texto"])}</div></div></div>',
+                    unsafe_allow_html=True,
+                )
+                if not passo["feito"] and st.button(
+                    "Fazer agora", key=f"pp_fazer_{passo['chave']}",
+                    type="primary" if passo["chave"] == pendente_atual else "secondary",
+                ):
+                    _executar_passo(passo)
 
 
 # ---------------------------------------------------------------------------
@@ -3029,12 +3357,20 @@ def _padroes_estado(perfil: dict, usuario: dict) -> dict[str, Callable]:
             for item in copy.deepcopy(modelos)
         ]
 
+    extras = st.session_state.get(telas_acesso.EXTRAS_PRIMEIRO_ACESSO) or {}
+
+    def _cnpjs_iniciais() -> list[dict]:
+        cnpj = perfil.get("escritorio_cnpj")
+        if not (extras.get("monitorar_cnpj") and cnpj):
+            return []
+        return [{"cnpj": cnpj, "label": perfil.get("escritorio_nome") or "Escritório", "interessado": ""}]
+
     return {
         "sei_processes": list,
         "sei_orgaos": list,
         "credenciais": list,
         "processes": list,
-        "monitored_cnpjs": list,
+        "monitored_cnpjs": _cnpjs_iniciais,
         "djen_results": dict,
         "datajud_results": dict,
         "query_timestamps": dict,
@@ -3045,12 +3381,12 @@ def _padroes_estado(perfil: dict, usuario: dict) -> dict[str, Callable]:
         "firm_profile": lambda: {
             "usuario": perfil.get("nome") or usuario.get("nome") or "",
             "nome": perfil.get("escritorio_nome") or "",
-            "cnpj": "",
+            "cnpj": onboarding.formatar_cnpj(perfil.get("escritorio_cnpj") or ""),
             "endereco": "",
-            "area_atuacao": "",
+            "area_atuacao": ", ".join(perfil.get("escritorio_areas") or []),
             "telefone": "",
             "email": usuario["email"],
-            "logo": None,
+            "logo": extras.get("logo"),
         },
         "email_template": lambda: copy.deepcopy(EMAIL_TEMPLATE_PADRAO),
         "alerta_vencimento_dias": lambda: 10,
@@ -3058,6 +3394,7 @@ def _padroes_estado(perfil: dict, usuario: dict) -> dict[str, Callable]:
         "email_sender_config": lambda: {"oauth_account": None},
         "color_palette": lambda: PALETA_PADRAO,
         "notifications_enabled": lambda: True,
+        "primeiros_passos_ocultos": lambda: False,
     }
 
 
@@ -3079,7 +3416,7 @@ if _usuario_logado is None:
 
 _perfil_logado = st.session_state.get("_perfil") or {}
 if not _perfil_logado.get("escritorio_id"):
-    telas_acesso.render_cadastro_escritorio(_logo_acesso())
+    telas_acesso.render_cadastro_escritorio(_logo_acesso(), djen_ativo=conector_ativo("DJe"))
     st.stop()
 
 if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
@@ -3094,6 +3431,7 @@ if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
         st.error("Não foi possível carregar os dados do seu escritório agora. Recarregue a página em instantes.")
         st.stop()
     st.session_state["_estado_carregado"] = _perfil_logado["escritorio_id"]
+    st.session_state.pop(telas_acesso.EXTRAS_PRIMEIRO_ACESSO, None)
     st.session_state.pop("process_number", None)
     if _chaves_ilegiveis:
         st.toast("Alguns dados salvos não puderam ser lidos e foram mantidos sem alteração no banco.",
@@ -3102,6 +3440,15 @@ if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
         st.session_state.color_palette = PALETA_PADRAO
     if COLOR_PALETTES.get(st.session_state.color_palette) is not _active_palette:
         st.rerun()  # a paleta salva é diferente da aplicada no topo desta execução
+
+_boas_vindas = st.session_state.pop("_boas_vindas", None)
+if _boas_vindas == "concluido":
+    st.toast("Tudo pronto! O seu escritório foi criado.", icon=":material/celebration:")
+elif _boas_vindas == "convite":
+    st.toast(f"Você entrou no escritório {_perfil_logado.get('escritorio_nome') or ''}.", icon=":material/group:")
+elif _boas_vindas == "pulado":
+    st.toast("Escritório criado. Complete o perfil quando quiser em Home › Editar perfil do escritório.",
+             icon=":material/check_circle:")
 
 
 with st.sidebar:
@@ -3214,6 +3561,7 @@ if module is None:
         '</div>',
         unsafe_allow_html=True,
     )
+    render_primeiros_passos(_perfil_logado)
 
     profile = st.session_state.firm_profile
     id_card_office = html.escape(profile.get("nome") or "Escritório")
@@ -3238,6 +3586,10 @@ if module is None:
             )
             if st.button("Editar perfil do escritório", key="open_profile_card_button"):
                 show_profile_dialog()
+
+        with st.container(key="equipe_button_wrap"):
+            if st.button("Equipe do escritório", key="equipe_button", icon=":material/group:", use_container_width=True):
+                show_equipe_dialog()
 
         with st.container(key="logout_button_wrap"):
             if st.button("Fazer Logout", key="logout_button", use_container_width=True):

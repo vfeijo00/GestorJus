@@ -1,25 +1,49 @@
-"""Telas exibidas antes do app: entrar, criar conta (com confirmação por código enviado por
-e-mail), esqueci minha senha e cadastro do escritório (1º acesso)."""
+"""Telas exibidas antes do app: entrar (com e-mail e senha ou com Google), criar conta (com
+confirmação por código enviado por e-mail), esqueci minha senha e o onboarding do 1º acesso
+(cadastro do escritório, em etapas que dá para pular)."""
 
 from __future__ import annotations
 
+import base64
 import html
+import logging
 import math
 import re
 import time
 from typing import Callable, Optional
+from urllib.parse import urlsplit
 
 import streamlit as st
 
 import autenticacao
 import db
+import onboarding
 from config import ler_config
+
+logger = logging.getLogger(__name__)
 
 _EMAIL_VALIDO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _ETAPA = "_acesso_etapa"  # None (abas Entrar/Criar conta) ou {"tipo": ..., "email": ...}
 _NAO_CONFIRMADO = "_acesso_email_nao_confirmado"
 _ULTIMO_ENVIO = "_acesso_ultimo_envio"  # {"email": ..., "liberado_em": timestamp}
 _AVISO = "_acesso_aviso"  # mensagem de sucesso mostrada uma vez, depois de um rerun
+_LINK_GOOGLE = "_acesso_link_google"  # {"url": ..., "criado_em": timestamp}
+# Renova o link antes de o segredo guardado no servidor expirar (quem deixa a tela aberta).
+_RENOVAR_LINK_GOOGLE_SEGUNDOS = autenticacao.VALIDADE_LOGIN_GOOGLE_SEGUNDOS - 5 * 60
+
+# Logo oficial do Google ("G" colorido), como pedem as diretrizes de marca do botão de login.
+_LOGO_GOOGLE = (
+    '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">'
+    '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 '
+    '6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>'
+    '<path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 '
+    '7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>'
+    '<path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 '
+    '0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>'
+    '<path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 '
+    '0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>'
+    "</svg>"
+)
 
 
 # --------------------------------------------------------------------------- contador de reenvio
@@ -97,9 +121,107 @@ def _estilo() -> None:
         .acesso-divisor { display:flex; align-items:center; gap:.75rem; color:var(--faint);
             font:600 10.5px 'DM Mono'; letter-spacing:1.2px; text-transform:uppercase; margin:1.1rem 0 .8rem; }
         .acesso-divisor::before, .acesso-divisor::after { content:""; flex:1; height:1px; background:var(--line); }
-        .acesso-rodape { color:var(--faint); font:12px Manrope; text-align:center; margin-top:1.4rem; }
         .acesso-contador { color:var(--muted); font:12.5px Manrope; text-align:center; margin-top:-.4rem; }
         .acesso-contador b { color:var(--ink); font-variant-numeric:tabular-nums; }
+        a.acesso-google { display:flex; align-items:center; justify-content:center; gap:.65rem;
+            min-height:2.5rem; padding:.45rem .9rem; border-radius:.5rem; box-sizing:border-box;
+            background:var(--surface); border:1px solid var(--line-strong); color:var(--ink) !important;
+            font:600 14px Manrope; text-decoration:none !important; transition:border-color .15s, box-shadow .15s; }
+        a.acesso-google:hover { border-color:var(--teal); box-shadow:var(--shadow-sm); }
+        a.acesso-google:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
+        a.acesso-google svg { flex:none; }
+
+        /* Cartões das telas de acesso: sem borda tracejada, cantos arredondados e sombra suave. */
+        div[data-testid="stForm"] { border:1px solid rgba(205,214,207,.55) !important; border-radius:16px !important;
+            background:var(--surface) !important; padding:1.3rem 1.3rem .5rem !important;
+            box-shadow:0 1px 2px rgba(23,35,43,.04), 0 18px 40px -28px rgba(23,35,43,.28); }
+
+        /* ---- Onboarding ---- */
+        [class*="st-key-onb_cartao_"] { background:var(--surface); border:1px solid rgba(205,214,207,.55);
+            border-radius:20px; padding:1.5rem 1.6rem 1.25rem;
+            box-shadow:0 1px 2px rgba(23,35,43,.04), 0 24px 48px -28px rgba(23,35,43,.3); }
+        [class*="st-key-onb_cartao_"][class*="_avancar"] { animation:onb-entrar-dir .45s cubic-bezier(.2,.8,.2,1) both; }
+        [class*="st-key-onb_cartao_"][class*="_voltar"] { animation:onb-entrar-esq .45s cubic-bezier(.2,.8,.2,1) both; }
+        [class*="st-key-onb_cartao_"] > div { animation:onb-subir .45s cubic-bezier(.2,.8,.2,1) both; }
+        [class*="st-key-onb_cartao_"] > div:nth-child(2) { animation-delay:.04s; }
+        [class*="st-key-onb_cartao_"] > div:nth-child(3) { animation-delay:.08s; }
+        [class*="st-key-onb_cartao_"] > div:nth-child(4) { animation-delay:.12s; }
+        [class*="st-key-onb_cartao_"] > div:nth-child(5) { animation-delay:.16s; }
+        [class*="st-key-onb_cartao_"] > div:nth-child(6) { animation-delay:.2s; }
+        [class*="st-key-onb_cartao_"] > div:nth-child(n+7) { animation-delay:.24s; }
+
+        .onb-passos { display:flex; align-items:center; gap:.5rem; margin:0 0 1rem; }
+        .onb-passo { display:flex; align-items:center; gap:.45rem; color:var(--faint); font:600 12.5px Manrope; white-space:nowrap; }
+        .onb-bolinha { width:26px; height:26px; border-radius:50%; display:grid; place-items:center; flex:none;
+            background:#eef1ec; color:var(--muted); font:700 12px Manrope; transition:all .3s ease; }
+        .onb-passo.atual { color:var(--ink); }
+        .onb-passo.atual .onb-bolinha { background:var(--teal); color:#fff; animation:onb-pulso 2.6s ease-in-out infinite; }
+        .onb-passo.feito { color:var(--teal-dark); }
+        .onb-passo.feito .onb-bolinha { background:var(--mint); color:var(--teal-dark); animation:onb-pop .4s ease both; }
+        .onb-elo { flex:1; min-width:10px; height:2px; border-radius:2px; background:var(--line); position:relative; overflow:hidden; }
+        .onb-elo.feito::after { content:""; position:absolute; inset:0; background:var(--teal);
+            transform-origin:left; animation:onb-elo .55s cubic-bezier(.2,.8,.2,1) both; }
+
+        .onb-progresso { display:flex; align-items:center; gap:.8rem; margin:.1rem 0 1.2rem; }
+        .onb-barra { flex:1; height:6px; border-radius:99px; background:#eef1ec; overflow:hidden; }
+        .onb-barra-fill { height:100%; width:var(--para); border-radius:99px;
+            background:linear-gradient(90deg, var(--teal), #35b3a2); transition:width .5s cubic-bezier(.2,.8,.2,1);
+            animation:onb-encher .7s cubic-bezier(.2,.8,.2,1) both; }
+        .onb-progresso .onb-pct { font:600 11.5px 'DM Mono'; color:var(--muted); white-space:nowrap; }
+        .onb-progresso.completo .onb-pct { color:var(--teal-dark); }
+        .onb-progresso.completo .onb-barra-fill { background:linear-gradient(90deg, var(--teal), #35b3a2, var(--teal));
+            background-size:200% 100%; animation:onb-encher .7s cubic-bezier(.2,.8,.2,1) both, onb-brilho 2.4s linear infinite; }
+
+        .onb-rotulo { display:flex; align-items:center; gap:.45rem; font:700 13px Manrope; color:var(--ink); margin:.7rem 0 .3rem; }
+        .onb-opcional { font:500 10.5px Manrope; color:var(--muted); background:#f1f3ef; border-radius:99px; padding:.08rem .5rem; }
+        .onb-ok { width:17px; height:17px; border-radius:50%; background:var(--teal); color:#fff; display:inline-grid;
+            place-items:center; font:800 10px Manrope; animation:onb-pop .32s ease both; }
+        .onb-dica { color:var(--muted); font:12px/1.5 Manrope; margin:-.15rem 0 .45rem; }
+        .onb-erro { color:#b4472f; font:600 12px Manrope; margin:-.35rem 0 .3rem; animation:onb-subir .25s ease both; }
+        .onb-logo { width:56px; height:56px; border-radius:12px; object-fit:contain; background:#f6f7f3;
+            border:1px solid var(--line); animation:onb-pop .35s ease both; }
+        [class*="st-key-onb_cartao_"] [data-testid="stFileUploaderDropzone"] { border-radius:12px;
+            border:1px dashed transparent; background:#f6f7f3; transition:border-color .15s, background .15s; }
+        [class*="st-key-onb_cartao_"] [data-testid="stFileUploaderDropzone"]:hover { border-color:var(--teal); background:var(--mint); }
+        .st-key-onb_monitorar_cnpj_wrap { margin-top:.5rem; padding:.7rem .9rem; border-radius:12px; background:var(--mint);
+            animation:onb-subir .3s ease both; }
+        [class*="st-key-onb_convite_"] { padding:.85rem 1rem; border:1px solid var(--line); border-radius:14px;
+            background:#fbfcfa; justify-content:space-between; transition:border-color .15s, box-shadow .15s; }
+        [class*="st-key-onb_convite_"]:hover { border-color:var(--teal); box-shadow:var(--shadow-sm); }
+        .onb-convite-nome { font:800 15px Manrope; color:var(--ink); margin-bottom:.15rem; }
+        .onb-convite .onb-dica { margin:0; }
+
+        [class*="st-key-onb_cartao_"] [data-testid="stButtonGroup"] button { border-radius:999px !important;
+            border:1px solid var(--line-strong) !important; background:var(--surface) !important;
+            transition:border-color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease; }
+        [class*="st-key-onb_cartao_"] [data-testid="stButtonGroup"] button:hover { border-color:var(--teal) !important;
+            transform:translateY(-1px); box-shadow:var(--shadow-sm); }
+        [class*="st-key-onb_cartao_"] button[data-selected="true"] { background:var(--mint) !important;
+            border-color:var(--teal) !important; animation:onb-pop .28s ease both; }
+        [class*="st-key-onb_cartao_"] button[data-selected="true"] p,
+        [class*="st-key-onb_cartao_"] button[data-selected="true"] span { color:var(--teal-dark) !important; font-weight:700; }
+
+        .st-key-onb_rodape { margin-top:.4rem; }
+        .st-key-onb_rodape button p, .st-key-onb_rodape button span { color:var(--muted) !important; font-weight:600; }
+        .st-key-onb_rodape button:hover p, .st-key-onb_rodape button:hover span { color:var(--teal-dark) !important; }
+
+        /* Foco dos campos na cor do app (o padrão do Streamlit é vermelho). */
+        .stTextInput [data-baseweb="input"]:focus-within, .stSelectbox [data-baseweb="select"] > div:focus-within {
+            border-color:var(--teal) !important; box-shadow:0 0 0 3px var(--mint) !important; }
+        .stTextInput [data-baseweb="input"], .stSelectbox [data-baseweb="select"] > div { transition:border-color .15s, box-shadow .15s; }
+
+        @keyframes onb-entrar-dir { from { opacity:0; transform:translateX(22px); } to { opacity:1; transform:none; } }
+        @keyframes onb-entrar-esq { from { opacity:0; transform:translateX(-22px); } to { opacity:1; transform:none; } }
+        @keyframes onb-subir { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+        @keyframes onb-pop { 0% { transform:scale(.6); opacity:0; } 60% { transform:scale(1.12); opacity:1; } 100% { transform:scale(1); } }
+        @keyframes onb-pulso { 0%,100% { box-shadow:0 0 0 4px var(--mint); } 50% { box-shadow:0 0 0 7px rgba(229,242,236,.45); } }
+        @keyframes onb-elo { from { transform:scaleX(0); } to { transform:scaleX(1); } }
+        @keyframes onb-encher { from { width:var(--de); } }
+        @keyframes onb-brilho { from { background-position:200% 0; } to { background-position:0 0; } }
+        .onb-passo:not(.atual) .onb-passo-nome { display:none; }  /* 5 etapas: só o nome da atual cabe */
+        @media (prefers-reduced-motion: reduce) {
+            [class*="st-key-onb_cartao_"], [class*="st-key-onb_cartao_"] *, .onb-barra-fill { animation:none !important; transition:none !important; }
+        }
         </style>
         """,
         unsafe_allow_html=True,
@@ -209,6 +331,68 @@ def _form_criar_conta() -> None:
     _iniciar_sessao(resultado.usuario)
 
 
+# --------------------------------------------------------------------------- login com Google
+
+def endereco_app() -> str:
+    """Endereço do app para onde o Google (via Supabase) devolve o usuário."""
+    configurado = ler_config("APP_URL")
+    if configurado:
+        return configurado
+    partes = urlsplit(st.context.url or "")
+    return f"{partes.scheme}://{partes.netloc}" if partes.netloc else "http://localhost:8501"
+
+
+def _processar_retorno_google() -> None:
+    """Na volta do Google a URL traz ?google=<id>&code=<código>: conclui o login e limpa a URL."""
+    parametros = st.query_params
+    fluxo = parametros.get(autenticacao.PARAMETRO_RETORNO_GOOGLE)
+    codigo = parametros.get("code")
+    if not fluxo and not codigo:
+        return
+    erro = parametros.get("error_description") or parametros.get("error")
+    st.query_params.clear()
+    st.session_state.pop(_LINK_GOOGLE, None)  # o link usado não vale mais; gera outro se precisar
+    if not fluxo or not codigo:
+        # Cancelado na tela do Google, ou endereço de retorno fora da lista do Supabase.
+        logger.info("Login com Google não concluído (fluxo=%s, código=%s, erro=%s)", bool(fluxo), bool(codigo), erro)
+        st.warning("O login com Google não foi concluído. Tente de novo.")
+        return
+    try:
+        with st.spinner("Entrando com Google..."):
+            usuario = autenticacao.entrar_com_google(fluxo, codigo)
+    except autenticacao.ErroAutenticacao as exc:
+        st.error(str(exc))
+        return
+    _iniciar_sessao(usuario)
+
+
+def _link_google() -> Optional[str]:
+    link = st.session_state.get(_LINK_GOOGLE)
+    if link and time.time() - link["criado_em"] < _RENOVAR_LINK_GOOGLE_SEGUNDOS:
+        return link["url"]
+    try:
+        url = autenticacao.iniciar_login_google(endereco_app())
+    except autenticacao.ErroAutenticacao:
+        return None
+    st.session_state[_LINK_GOOGLE] = {"url": url, "criado_em": time.time()}
+    return url
+
+
+def _botao_google() -> None:
+    url = _link_google() if autenticacao.configurado() else None
+    if not url:
+        st.button("Continuar com Google", key="acesso_google", disabled=True, width="stretch",
+                  help="O login com Google não está disponível no momento.")
+        return
+    # Link comum (e não st.link_button, que abre outra aba) com target="_top": o Google não
+    # aceita login dentro do iframe em que o Streamlit Cloud mostra o app.
+    st.markdown(
+        f'<a class="acesso-google" href="{html.escape(url)}" target="_top" rel="noopener">'
+        f"{_LOGO_GOOGLE}<span>Continuar com Google</span></a>",
+        unsafe_allow_html=True,
+    )
+
+
 # --------------------------------------------------------------------------- etapas com código
 
 def _etapa_confirmar(email: str) -> None:
@@ -306,6 +490,7 @@ def render_pagina_acesso(logo_uri: str) -> None:
         _marca(logo_uri, "A central jurídica do seu escritório.")
         if not autenticacao.configurado():
             st.warning("O login ainda não foi configurado pelo administrador do sistema.")
+        _processar_retorno_google()
 
         etapa = st.session_state.get(_ETAPA) or {}
         if etapa.get("tipo") == "confirmar":
@@ -324,41 +509,375 @@ def render_pagina_acesso(logo_uri: str) -> None:
         with aba_criar:
             _form_criar_conta()
         st.markdown('<div class="acesso-divisor">ou</div>', unsafe_allow_html=True)
-        st.button(
-            "Continuar com Google",
-            icon=":material/account_circle:",
-            key="acesso_google",
-            disabled=True,
-            width="stretch",
-            help="Em breve.",
-        )
-        st.markdown('<div class="acesso-rodape">Login com Google disponível em breve.</div>', unsafe_allow_html=True)
+        _botao_google()
 
 
-def render_cadastro_escritorio(logo_uri: str) -> None:
-    """Primeiro acesso: a conta existe, mas ainda não tem escritório."""
-    _estilo()
-    usuario = st.session_state["_usuario"]
-    _, centro, _ = st.columns([1, 1.15, 1])
-    with centro:
-        primeiro_nome = (usuario.get("nome") or "").split(" ")[0]
-        _marca(logo_uri, f"Boas-vindas{', ' + primeiro_nome if primeiro_nome else ''}! Falta só cadastrar o seu escritório.")
-        with st.form("acesso_form_escritorio", border=False):
-            nome_escritorio = st.text_input("Nome do escritório", key="acesso_escritorio_nome")
-            seu_nome = st.text_input("Seu nome", value=usuario.get("nome") or "", key="acesso_escritorio_usuario")
-            enviar = st.form_submit_button("Começar a usar", type="primary", width="stretch")
-        if enviar:
-            if not nome_escritorio.strip():
-                st.warning("Informe o nome do escritório.")
+# --------------------------------------------------------------------------- onboarding (1º acesso)
+# Etapas curtas, quase tudo opcional e com escolhas de um clique. Os campos guardam o valor
+# entre etapas (persist_state="session"), e a pessoa pode pular a qualquer momento: o
+# escritório é criado com o que já foi preenchido.
+
+_ONB_ETAPA = "_onb_etapa"
+_ONB_DIRECAO = "_onb_direcao"  # "avancar" ou "voltar": decide de que lado o cartão entra
+_ONB_PROGRESSO_ANTERIOR = "_onb_progresso_anterior"
+_ONB_TENTOU_AVANCAR = "_onb_tentou_avancar"
+_ONB_LOGO = "_onb_logo"  # data URL do logo enviado
+_ONB_LOGO_ERRO = "_onb_logo_erro"
+_ONB_CONVITES = "_onb_convites_recebidos"  # convites para o e-mail de quem está entrando
+_ONB_CRIAR_NOVO = "_onb_criar_novo"  # recusou os convites e quer criar o próprio escritório
+# Lido pelo app ao montar o estado inicial do escritório novo (logo e CNPJ monitorado).
+EXTRAS_PRIMEIRO_ACESSO = "_extras_primeiro_acesso"
+
+_ETAPAS_ONB = (
+    ("Escritório", "Comece pelo básico",
+     "Só o nome do escritório é necessário. O resto ajuda o GestorJus a se ajustar a vocês."),
+    ("Tamanho", "Qual é o tamanho do escritório?",
+     "Escolha a faixa mais próxima — não precisa ser exato."),
+    ("Atuação", "Em que vocês atuam?",
+     "Áreas e estado principal. CNPJ e OAB são opcionais."),
+    ("Rotina", "Como é o dia a dia de vocês?",
+     "Os sistemas que vocês usam e o que resolver primeiro."),
+    ("Equipe", "Quem mais trabalha com você?",
+     "Convide colegas para usar o GestorJus no mesmo escritório. Dá para fazer isso depois."),
+)
+
+_ICONES_PRIORIDADE = {
+    "monitoramento": ":material/gavel:",
+    "painel": ":material/space_dashboard:",
+    "acessos": ":material/key:",
+    "emails": ":material/mail:",
+}
+
+
+def _dados_onboarding(usuario: dict) -> onboarding.DadosOnboarding:
+    ss = st.session_state
+    return onboarding.DadosOnboarding(
+        nome_escritorio=ss.get("onb_nome_escritorio") or "",
+        nome_usuario=ss.get("onb_nome_usuario", usuario.get("nome") or "") or "",
+        cargo=ss.get("onb_cargo"),
+        faixa_advogados=ss.get("onb_faixa_advogados"),
+        faixa_funcionarios=ss.get("onb_faixa_funcionarios"),
+        faixa_clientes=ss.get("onb_faixa_clientes"),
+        areas_atuacao=list(ss.get("onb_areas_atuacao") or []),
+        uf=ss.get("onb_uf"),
+        cnpj=ss.get("onb_cnpj") or "",
+        oab_numero=ss.get("onb_oab_numero") or "",
+        oab_uf=ss.get("onb_oab_uf"),
+        sistemas=list(ss.get("onb_sistemas") or []),
+        prioridade=ss.get("onb_prioridade"),
+        convites=ss.get("onb_convites") or "",
+    )
+
+
+def _passos_html(atual: int) -> str:
+    partes = []
+    for indice, (rotulo, *_resto) in enumerate(_ETAPAS_ONB):
+        if indice:
+            partes.append(f'<span class="onb-elo{" feito" if indice <= atual else ""}"></span>')
+        estado = "feito" if indice < atual else "atual" if indice == atual else ""
+        marca = "✓" if indice < atual else str(indice + 1)
+        partes.append(f'<div class="onb-passo {estado}"><span class="onb-bolinha">{marca}</span>'
+                      f'<span class="onb-passo-nome">{html.escape(rotulo)}</span></div>')
+    return '<div class="onb-passos">' + "".join(partes) + "</div>"
+
+
+def _progresso_html(de: int, para: int) -> str:
+    completo = para >= 100
+    texto = "Perfil completo ✓" if completo else f"{para}% do perfil"
+    return (f'<div class="onb-progresso{" completo" if completo else ""}"><div class="onb-barra">'
+            f'<div class="onb-barra-fill" style="--de:{de}%;--para:{para}%"></div></div>'
+            f'<span class="onb-pct">{texto}</span></div>')
+
+
+def _rotulo(texto: str, preenchido: bool, *, opcional: bool = False, dica: str = "") -> None:
+    extra = '<span class="onb-opcional">opcional</span>' if opcional else ""
+    marca = '<span class="onb-ok">✓</span>' if preenchido else ""
+    dica_html = f'<div class="onb-dica">{html.escape(dica)}</div>' if dica else ""
+    st.markdown(f'<div class="onb-rotulo">{html.escape(texto)}{extra}{marca}</div>{dica_html}',
+                unsafe_allow_html=True)
+
+
+def _erro_campo(mensagem: Optional[str]) -> None:
+    if mensagem:
+        st.markdown(f'<div class="onb-erro">{html.escape(mensagem)}</div>', unsafe_allow_html=True)
+
+
+def _escolha(chave: str, opcoes: dict, *, multipla: bool = False, icones: Optional[dict] = None) -> None:
+    def rotulo(codigo):
+        texto = opcoes[codigo][0] if isinstance(opcoes[codigo], tuple) else opcoes[codigo]
+        return f"{icones[codigo]} {texto}" if icones else texto
+
+    st.pills(
+        chave, list(opcoes), selection_mode="multi" if multipla else "single", format_func=rotulo,
+        key=chave, label_visibility="collapsed", persist_state="session",
+    )
+
+
+def _receber_logo() -> None:
+    """on_change do envio do logo: guarda como data URL (fica no estado do escritório)."""
+    arquivo = st.session_state.get("onb_logo_arquivo")
+    st.session_state.pop(_ONB_LOGO_ERRO, None)
+    if arquivo is None:
+        return
+    conteudo = arquivo.getvalue()
+    if len(conteudo) > onboarding.LOGO_MAX_BYTES:
+        st.session_state[_ONB_LOGO_ERRO] = "O logo pode ter até 2 MB."
+        return
+    tipo = arquivo.type if arquivo.type in ("image/png", "image/jpeg") else "image/png"
+    st.session_state[_ONB_LOGO] = f"data:{tipo};base64,{base64.b64encode(conteudo).decode('ascii')}"
+
+
+def _etapa_onb_escritorio(dados: onboarding.DadosOnboarding, usuario: dict) -> None:
+    _rotulo("Nome do escritório", bool(dados.nome_escritorio.strip()))
+    st.text_input("Nome do escritório", key="onb_nome_escritorio", placeholder="Ex.: Silva & Souza Advogados",
+                  label_visibility="collapsed", live="400ms", persist_state="session")
+    if st.session_state.get(_ONB_TENTOU_AVANCAR) and not dados.nome_escritorio.strip():
+        _erro_campo("Informe o nome do escritório para continuar — ou pule e faça isso depois.")
+    _rotulo("Seu nome", bool(dados.nome_usuario.strip()))
+    st.text_input("Seu nome", value=usuario.get("nome") or "", key="onb_nome_usuario",
+                  label_visibility="collapsed", live="400ms", persist_state="session", autocomplete="name")
+    _rotulo("Seu cargo", dados.cargo is not None)
+    _escolha("onb_cargo", onboarding.CARGOS)
+
+    logo = st.session_state.get(_ONB_LOGO)
+    _rotulo("Logo do escritório", bool(logo), opcional=True)
+    if logo:
+        with st.container(key="onb_logo_previa", horizontal=True, vertical_alignment="center"):
+            st.markdown(f'<img class="onb-logo" src="{logo}" alt="" />', unsafe_allow_html=True)
+            if st.button("Remover logo", key="onb_logo_remover", type="tertiary", icon=":material/close:"):
+                st.session_state.pop(_ONB_LOGO, None)
+                st.rerun(scope="fragment")
+    else:
+        st.file_uploader("Logo do escritório", type=["png", "jpg", "jpeg"], key="onb_logo_arquivo",
+                         on_change=_receber_logo, label_visibility="collapsed", max_upload_size=2)
+        _erro_campo(st.session_state.get(_ONB_LOGO_ERRO))
+
+
+def _etapa_onb_porte(dados: onboarding.DadosOnboarding) -> None:
+    _rotulo("Advogados no escritório", dados.faixa_advogados is not None)
+    _escolha("onb_faixa_advogados", onboarding.FAIXAS_ADVOGADOS)
+    _rotulo("Equipe total", dados.faixa_funcionarios is not None,
+            dica="Contando advogados, estagiários e equipe de apoio.")
+    _escolha("onb_faixa_funcionarios", onboarding.FAIXAS_FUNCIONARIOS)
+    _rotulo("Clientes ativos", dados.faixa_clientes is not None)
+    _escolha("onb_faixa_clientes", onboarding.FAIXAS_CLIENTES)
+
+
+def _etapa_onb_atuacao(dados: onboarding.DadosOnboarding, djen_ativo: bool) -> None:
+    erros = dados.problemas()
+    _rotulo("Áreas de atuação", bool(dados.areas_atuacao), dica="Escolha quantas quiser.")
+    _escolha("onb_areas_atuacao", {area: area for area in onboarding.AREAS_ATUACAO}, multipla=True)
+    _rotulo("Estado principal", dados.uf is not None)
+    st.selectbox("Estado principal", onboarding.UFS, index=None, placeholder="Selecione a UF", key="onb_uf",
+                 label_visibility="collapsed", persist_state="session")
+    cnpj_col, oab_col, uf_col = st.columns([1.35, 1, .7])
+    with cnpj_col:
+        _rotulo("CNPJ", onboarding.cnpj_valido(dados.cnpj), opcional=True)
+        st.text_input("CNPJ", key="onb_cnpj", placeholder="00.000.000/0000-00", label_visibility="collapsed",
+                      max_chars=18, persist_state="session")
+    with oab_col:
+        oab_ok = bool(dados.oab_numero.strip()) and not ({"oab_numero", "oab_uf"} & erros.keys())
+        _rotulo("Sua OAB", oab_ok, opcional=True)
+        st.text_input("Número da OAB", key="onb_oab_numero", placeholder="Número", label_visibility="collapsed",
+                      max_chars=10, persist_state="session")
+    with uf_col:
+        _rotulo("UF", dados.oab_uf is not None)
+        st.selectbox("UF da OAB", onboarding.UFS, index=None, placeholder="UF", key="onb_oab_uf",
+                     label_visibility="collapsed", persist_state="session")
+    for campo in ("cnpj", "oab_numero", "oab_uf"):
+        _erro_campo(erros.get(campo))
+    if djen_ativo and onboarding.cnpj_valido(dados.cnpj):
+        with st.container(key="onb_monitorar_cnpj_wrap"):
+            st.toggle("Acompanhar as publicações deste CNPJ no Diário (DJEN)", value=True,
+                      key="onb_monitorar_cnpj", persist_state="session")
+
+
+def _etapa_onb_rotina(dados: onboarding.DadosOnboarding) -> None:
+    _rotulo("Sistemas que vocês usam", bool(dados.sistemas), dica="Escolha quantos quiser.")
+    _escolha("onb_sistemas", onboarding.SISTEMAS, multipla=True)
+    _rotulo("O que você quer resolver primeiro?", dados.prioridade is not None)
+    _escolha("onb_prioridade", onboarding.PRIORIDADES, icones=_ICONES_PRIORIDADE)
+
+
+def _etapa_onb_equipe(dados: onboarding.DadosOnboarding) -> None:
+    validos, _ = onboarding.ler_emails(dados.convites)
+    _rotulo("E-mails dos colegas", bool(validos) and "convites" not in dados.problemas(), opcional=True,
+            dica="Separe por vírgula ou um por linha.")
+    st.text_area("E-mails dos colegas", key="onb_convites", placeholder="maria@escritorio.com.br, joao@gmail.com",
+                 label_visibility="collapsed", height=90, persist_state="session")
+    _erro_campo(dados.problemas().get("convites"))
+    st.markdown(
+        '<div class="onb-dica" style="margin-top:.4rem">Quem entrar no GestorJus com um desses e-mails vai '
+        "poder entrar no seu escritório. O GestorJus não manda e-mail: avise a pessoa. Também dá para "
+        "convidar depois, em Home › Equipe.</div>",
+        unsafe_allow_html=True,
+    )
+    if validos:
+        nome = dados.nome_escritorio.strip() or onboarding.nome_padrao_escritorio(dados.nome_usuario)
+        st.caption("Mensagem pronta para mandar aos colegas:")
+        st.code(f"Oi! Criei o escritório {nome} no GestorJus. Entre em {endereco_app()} com este "
+                "e-mail para participar.", language=None, wrap_lines=True)
+
+
+def _ir_etapa_onb(etapa: int, direcao: str) -> None:
+    st.session_state[_ONB_ETAPA] = etapa
+    st.session_state[_ONB_DIRECAO] = direcao
+    st.session_state.pop(_ONB_TENTOU_AVANCAR, None)
+    st.rerun(scope="fragment")
+
+
+def _entrar_no_app(perfil: dict, usuario: dict, boas_vindas: str) -> None:
+    for chave in [c for c in st.session_state if str(c).startswith(("onb_", "_onb_"))]:
+        del st.session_state[chave]
+    st.session_state["_perfil"] = perfil
+    st.session_state["_usuario"]["nome"] = perfil["nome"] or usuario.get("nome") or ""
+    st.session_state["_boas_vindas"] = boas_vindas
+    st.rerun()  # o app inteiro, não só o cartão
+
+
+def _concluir_onboarding(usuario: dict, dados: onboarding.DadosOnboarding, *, pulado: bool, djen_ativo: bool) -> None:
+    pacote = dados.para_salvar(pulado=pulado)
+    try:
+        with st.spinner("Criando o seu escritório..."):
+            perfil = db.criar_escritorio_para(usuario["id"], pacote)
+    except db.EscritorioJaExiste:
+        perfil = db.obter_perfil(usuario["id"])  # já foi criado (clique duplo): só segue
+    except Exception:
+        logger.exception("Falha ao criar o escritório no onboarding")
+        st.error("Não foi possível cadastrar o escritório agora. Tente de novo em instantes.")
+        return
+    st.session_state[EXTRAS_PRIMEIRO_ACESSO] = {
+        "logo": st.session_state.get(_ONB_LOGO),
+        "monitorar_cnpj": bool(djen_ativo and pacote["cnpj"] and st.session_state.get("onb_monitorar_cnpj", True)),
+    }
+    if pacote["prioridade"]:
+        st.session_state["active_module"] = onboarding.PRIORIDADES[pacote["prioridade"]][1]
+    _entrar_no_app(perfil, usuario, "pulado" if pulado else "concluido")
+
+
+@st.fragment
+def _cartao_onboarding(usuario: dict, djen_ativo: bool) -> None:
+    etapa = min(st.session_state.get(_ONB_ETAPA, 0), len(_ETAPAS_ONB) - 1)
+    direcao = st.session_state.get(_ONB_DIRECAO, "avancar")
+    ultima = etapa == len(_ETAPAS_ONB) - 1
+    dados = _dados_onboarding(usuario)
+
+    progresso = round(dados.progresso() * 100)
+    progresso_anterior = st.session_state.get(_ONB_PROGRESSO_ANTERIOR, progresso)
+    st.session_state[_ONB_PROGRESSO_ANTERIOR] = progresso
+
+    # A chave muda a cada troca de etapa: o cartão é montado de novo e a animação de entrada
+    # roda (vindo da direita ao avançar, da esquerda ao voltar).
+    with st.container(key=f"onb_cartao_{etapa}_{direcao}"):
+        st.markdown(_passos_html(etapa) + _progresso_html(progresso_anterior, progresso), unsafe_allow_html=True)
+        _, titulo, texto = _ETAPAS_ONB[etapa]
+        _titulo_etapa(titulo, html.escape(texto))
+
+        if etapa == 0:
+            _etapa_onb_escritorio(dados, usuario)
+        elif etapa == 1:
+            _etapa_onb_porte(dados)
+        elif etapa == 2:
+            _etapa_onb_atuacao(dados, djen_ativo)
+        elif etapa == 3:
+            _etapa_onb_rotina(dados)
+        else:
+            _etapa_onb_equipe(dados)
+
+        voltar_col, avancar_col = st.columns([1, 2])
+        with voltar_col:
+            if etapa > 0 and st.button("Voltar", key="onb_voltar", icon=":material/arrow_back:", width="stretch"):
+                _ir_etapa_onb(etapa - 1, "voltar")
+        with avancar_col:
+            avancar = st.button(
+                "Concluir e começar" if ultima else "Continuar", key="onb_avancar", type="primary",
+                width="stretch", icon=":material/check:" if ultima else ":material/arrow_forward:",
+                icon_position="right",
+            )
+        if avancar:
+            erros = dados.problemas()
+            if etapa == 0 and not dados.nome_escritorio.strip():
+                st.session_state[_ONB_TENTOU_AVANCAR] = True
+                st.rerun(scope="fragment")
+            elif etapa == 2 and {"cnpj", "oab_numero", "oab_uf"} & erros.keys():
+                pass  # os erros já aparecem embaixo de cada campo
+            elif etapa == 4 and "convites" in erros:
+                pass
+            elif ultima:
+                _concluir_onboarding(usuario, dados, pulado=False, djen_ativo=djen_ativo)
             else:
-                try:
-                    perfil = db.criar_escritorio_para(usuario["id"], nome_escritorio, seu_nome)
-                except Exception:
-                    st.error("Não foi possível cadastrar o escritório agora. Tente de novo em instantes.")
-                else:
-                    st.session_state["_perfil"] = perfil
-                    st.session_state["_usuario"]["nome"] = perfil["nome"] or usuario.get("nome") or ""
-                    st.rerun()
-        if st.button("Sair", key="acesso_sair_onboarding", width="stretch"):
+                _ir_etapa_onb(etapa + 1, "avancar")
+
+    with st.container(key="onb_rodape", horizontal=True, horizontal_alignment="center", gap="large"):
+        if st.button("Pular e configurar depois", key="onb_pular", type="tertiary", icon=":material/fast_forward:"):
+            _concluir_onboarding(usuario, dados, pulado=True, djen_ativo=djen_ativo)
+        if st.button("Sair", key="acesso_sair_onboarding", type="tertiary"):
             st.session_state.clear()
             st.rerun()
+
+
+# --------------------------------------------------------------------------- convites recebidos
+
+def _convites_recebidos(usuario: dict) -> list[dict]:
+    if _ONB_CONVITES not in st.session_state:
+        try:
+            st.session_state[_ONB_CONVITES] = db.convites_pendentes_para(usuario["email"])
+        except Exception:
+            logger.exception("Falha ao buscar convites")
+            st.session_state[_ONB_CONVITES] = []
+    return st.session_state[_ONB_CONVITES]
+
+
+def _tela_convites(usuario: dict, convites: list[dict]) -> None:
+    with st.container(key="onb_cartao_convite_avancar"):
+        _titulo_etapa(
+            "Você foi convidado" if len(convites) == 1 else "Você tem convites",
+            "Entre no escritório de quem convidou você para usar o GestorJus com a equipe.",
+        )
+        for convite in convites:
+            with st.container(key=f"onb_convite_{convite['id']}", horizontal=True, vertical_alignment="center"):
+                st.markdown(
+                    f'<div class="onb-convite"><div class="onb-convite-nome">{html.escape(convite["escritorio_nome"])}</div>'
+                    f'<div class="onb-dica">Convite de {html.escape(convite["convidado_por"] or "um colega")}</div></div>',
+                    unsafe_allow_html=True,
+                )
+                if st.button("Entrar", key=f"onb_aceitar_{convite['id']}", type="primary",
+                             icon=":material/login:"):
+                    try:
+                        perfil = db.aceitar_convite(convite["id"], usuario["id"], usuario["email"])
+                    except db.EscritorioJaExiste:
+                        perfil = db.obter_perfil(usuario["id"])
+                    except Exception:
+                        logger.exception("Falha ao aceitar convite")
+                        st.error("Não foi possível entrar no escritório agora. Tente de novo em instantes.")
+                        return
+                    if perfil is None:
+                        st.session_state.pop(_ONB_CONVITES, None)
+                        st.warning("Este convite não vale mais. Peça um novo a quem convidou você.")
+                        return
+                    _entrar_no_app(perfil, usuario, "convite")
+    with st.container(key="onb_rodape", horizontal=True, horizontal_alignment="center", gap="large"):
+        if st.button("Criar um escritório novo", key="onb_criar_novo", type="tertiary", icon=":material/add:"):
+            st.session_state[_ONB_CRIAR_NOVO] = True
+            st.rerun()
+        if st.button("Sair", key="acesso_sair_convite", type="tertiary"):
+            st.session_state.clear()
+            st.rerun()
+
+
+def render_cadastro_escritorio(logo_uri: str, *, djen_ativo: bool = False) -> None:
+    """Primeiro acesso: a conta existe, mas ainda não tem escritório. Se houver convite para o
+    e-mail da pessoa, oferece entrar no escritório de quem convidou; senão, o onboarding."""
+    _estilo()
+    usuario = st.session_state["_usuario"]
+    _, centro, _ = st.columns([1, 1.6, 1])
+    with centro:
+        primeiro_nome = (usuario.get("nome") or "").split(" ")[0]
+        saudacao = f"Boas-vindas{', ' + primeiro_nome if primeiro_nome else ''}!"
+        convites = [] if st.session_state.get(_ONB_CRIAR_NOVO) else _convites_recebidos(usuario)
+        if convites:
+            _marca(logo_uri, saudacao)
+            _tela_convites(usuario, convites)
+            return
+        _marca(logo_uri, f"{saudacao} Vamos preparar o seu escritório — leva menos de 2 minutos.")
+        _cartao_onboarding(usuario, djen_ativo)

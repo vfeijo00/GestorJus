@@ -4,14 +4,18 @@ Cada operação usa um cliente novo, sem sessão guardada no objeto: o servidor 
 atende vários usuários ao mesmo tempo, e um cliente compartilhado misturaria as sessões.
 O usuário logado fica guardado em `st.session_state` pelo app.
 
-O login com Google vai usar o mesmo Supabase Auth (provedor Google), para que as contas
-criadas por e-mail e por Google fiquem no mesmo lugar.
+O login com Google usa o mesmo Supabase Auth (provedor Google), para que as contas criadas
+por e-mail e por Google fiquem no mesmo lugar. Se o e-mail do Google já tiver conta, o Supabase
+liga as duas e o usuário continua com o mesmo perfil e escritório.
 """
 
 from __future__ import annotations
 
 import logging
 import re
+import secrets
+import threading
+import time
 from dataclasses import dataclass
 from typing import Optional
 
@@ -88,6 +92,12 @@ _MENSAGENS = {
         "administrador do sistema."
     ),
     "validation_failed": "Dados inválidos. Confira o e-mail e a senha.",
+    "provider_disabled": "O login com Google ainda não foi ativado pelo administrador do sistema.",
+    "flow_state_not_found": "O login com Google expirou. Clique em “Continuar com Google” de novo.",
+    "flow_state_expired": "O login com Google expirou. Clique em “Continuar com Google” de novo.",
+    "bad_code_verifier": "O login com Google não foi concluído. Clique em “Continuar com Google” de novo.",
+    "bad_oauth_state": "O login com Google não foi concluído. Clique em “Continuar com Google” de novo.",
+    "bad_oauth_callback": "O login com Google não foi concluído. Clique em “Continuar com Google” de novo.",
 }
 
 
@@ -99,7 +109,7 @@ def _chave_publica() -> Optional[str]:
     return ler_config("SUPABASE_PUBLISHABLE_KEY") or ler_config("SUPABASE_ANON_KEY")
 
 
-def _cliente():
+def _cliente(**opcoes):
     from supabase_auth import SyncGoTrueClient
 
     url = ler_config("SUPABASE_URL")
@@ -114,6 +124,7 @@ def _cliente():
         headers={"apikey": chave},
         persist_session=False,
         auto_refresh_token=False,
+        **opcoes,
     )
 
 
@@ -146,7 +157,9 @@ def _traduzir(exc: Exception) -> ErroAutenticacao:
 
 def _usuario(user) -> UsuarioAutenticado:
     metadados = getattr(user, "user_metadata", None) or {}
-    return UsuarioAutenticado(id=str(user.id), email=user.email or "", nome=str(metadados.get("nome") or ""))
+    # "nome" vem do cadastro por e-mail; o Google preenche "full_name"/"name".
+    nome = metadados.get("nome") or metadados.get("full_name") or metadados.get("name") or ""
+    return UsuarioAutenticado(id=str(user.id), email=user.email or "", nome=str(nome).strip())
 
 
 def entrar(email: str, senha: str) -> UsuarioAutenticado:
@@ -231,4 +244,79 @@ def redefinir_senha(email: str, codigo: str, nova_senha: str) -> UsuarioAutentic
     if not resposta.user:
         raise ErroAutenticacao(_MENSAGENS["otp_expired"], "otp_expired")
     _chamar(cliente.update_user, {"password": nova_senha})
+    return _usuario(resposta.user)
+
+
+# --------------------------------------------------------------------------- login com Google
+# Fluxo PKCE do Supabase Auth: o app cria um segredo (code_verifier), manda o navegador para o
+# Google e, na volta, troca o `code` recebido na URL pela sessão, provando que tem o segredo.
+# A ida ao Google recarrega a página e apaga o st.session_state, então o segredo fica guardado
+# aqui no servidor, indexado por um id aleatório que viaja na própria URL de retorno
+# (?google=<id>). Se o servidor reiniciar no meio do login, basta clicar de novo.
+
+PARAMETRO_RETORNO_GOOGLE = "google"
+VALIDADE_LOGIN_GOOGLE_SEGUNDOS = 30 * 60
+_CHAVE_ARMAZENAMENTO = "gestorjus-auth"
+
+_verificadores: dict[str, tuple[str, float]] = {}  # id do fluxo -> (code_verifier, expira_em)
+_trava_verificadores = threading.Lock()
+
+
+def _guardar_verificador(fluxo: str, verificador: str) -> None:
+    agora = time.time()
+    with _trava_verificadores:
+        for chave, (_, expira_em) in list(_verificadores.items()):
+            if expira_em <= agora:
+                del _verificadores[chave]
+        _verificadores[fluxo] = (verificador, agora + VALIDADE_LOGIN_GOOGLE_SEGUNDOS)
+
+
+def _retirar_verificador(fluxo: str) -> Optional[str]:
+    """Devolve o segredo do fluxo uma única vez (None se não existir ou já tiver expirado)."""
+    with _trava_verificadores:
+        item = _verificadores.pop(fluxo, None)
+    if item is None or item[1] <= time.time():
+        return None
+    return item[0]
+
+
+def endereco_retorno_google(endereco_app: str, fluxo: str) -> str:
+    return f"{endereco_app.rstrip('/')}/?{PARAMETRO_RETORNO_GOOGLE}={fluxo}"
+
+
+def iniciar_login_google(endereco_app: str) -> str:
+    """Prepara um login com Google e devolve a URL para onde o navegador deve ir.
+
+    `endereco_app` precisa estar na lista de Redirect URLs do Supabase (com /** no final)."""
+    from supabase_auth import SyncMemoryStorage
+
+    fluxo = secrets.token_urlsafe(16)
+    armazenamento = SyncMemoryStorage()
+    cliente = _cliente(flow_type="pkce", storage=armazenamento, storage_key=_CHAVE_ARMAZENAMENTO)
+    resposta = _chamar(cliente.sign_in_with_oauth, {
+        "provider": "google",
+        "options": {
+            "redirect_to": endereco_retorno_google(endereco_app, fluxo),
+            # Sempre mostra a escolha de conta, para quem tem mais de uma conta Google.
+            "query_params": {"prompt": "select_account"},
+        },
+    })
+    verificador = armazenamento.get_item(f"{_CHAVE_ARMAZENAMENTO}-code-verifier")
+    if not verificador:
+        raise ErroAutenticacao("Não foi possível preparar o login com Google. Tente de novo em instantes.")
+    _guardar_verificador(fluxo, verificador)
+    return resposta.url
+
+
+def entrar_com_google(fluxo: str, codigo: str) -> UsuarioAutenticado:
+    """Conclui o login na volta do Google: troca o código da URL pela sessão do usuário."""
+    verificador = _retirar_verificador(fluxo)
+    if not verificador:
+        raise ErroAutenticacao(_MENSAGENS["flow_state_expired"], "flow_state_expired")
+    resposta = _chamar(
+        _cliente(flow_type="pkce").exchange_code_for_session,
+        {"auth_code": codigo, "code_verifier": verificador},
+    )
+    if not resposta.user:
+        raise ErroAutenticacao(_MENSAGENS["bad_oauth_callback"], "bad_oauth_callback")
     return _usuario(resposta.user)

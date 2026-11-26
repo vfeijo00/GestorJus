@@ -46,12 +46,20 @@ def engine() -> Engine:
 # --------------------------------------------------------------------------- perfis
 
 _SELECT_PERFIL = """
-    select p.id::text as id, p.email, p.nome, p.papel,
-           p.escritorio_id::text as escritorio_id, e.nome as escritorio_nome
+    select p.id::text as id, p.email, p.nome, p.papel, p.cargo, p.prioridade_inicial,
+           p.oab_numero, p.oab_uf,
+           p.escritorio_id::text as escritorio_id, e.nome as escritorio_nome,
+           e.cnpj as escritorio_cnpj, e.uf as escritorio_uf,
+           e.areas_atuacao as escritorio_areas, e.sistemas as escritorio_sistemas,
+           e.faixa_advogados, e.faixa_funcionarios, e.faixa_clientes
       from public.perfis p
       left join public.escritorios e on e.id = p.escritorio_id
      where p.id = cast(:id as uuid)
 """
+
+
+class EscritorioJaExiste(RuntimeError):
+    """O perfil já tem escritório (ex.: o botão de concluir foi clicado duas vezes)."""
 
 
 def obter_perfil(usuario_id: str) -> Optional[dict[str, Any]]:
@@ -77,27 +85,243 @@ def garantir_perfil(usuario_id: str, email: str, nome: str) -> dict[str, Any]:
     return dict(linha)
 
 
-def criar_escritorio_para(usuario_id: str, nome_escritorio: str, nome_usuario: str) -> dict[str, Any]:
-    """Cria o escritório e torna o usuário o administrador dele (onboarding do 1º acesso)."""
+def _inserir_convites(conn, escritorio_id: Any, emails: Iterable[str], convidado_por: str) -> int:
+    """Cria convites pendentes (ignora quem já tem convite pendente neste escritório ou já é
+    membro dele). Devolve quantos convites novos foram criados."""
+    criados = 0
+    for email in emails:
+        criados += conn.execute(
+            text(
+                """
+                insert into public.convites (escritorio_id, email, convidado_por)
+                select cast(:escritorio_id as uuid), :email, cast(:convidado_por as uuid)
+                 where not exists (
+                       select 1 from public.perfis
+                        where escritorio_id = cast(:escritorio_id as uuid) and lower(email) = :email)
+                on conflict (escritorio_id, email) where aceito_em is null do nothing
+                """
+            ),
+            {"escritorio_id": str(escritorio_id), "email": email.strip().lower(), "convidado_por": convidado_por},
+        ).rowcount
+    return criados
+
+
+def criar_escritorio_para(usuario_id: str, dados: dict[str, Any]) -> dict[str, Any]:
+    """Cria o escritório com os dados do onboarding, torna o usuário o administrador dele e
+    registra os convites para a equipe — tudo numa transação só.
+
+    `dados` vem de `onboarding.DadosOnboarding.para_salvar()`."""
     with engine().begin() as conn:
         escritorio_id = conn.execute(
-            text("insert into public.escritorios (nome) values (:nome) returning id"),
-            {"nome": nome_escritorio.strip()},
+            text(
+                """
+                insert into public.escritorios
+                       (nome, cnpj, uf, faixa_advogados, faixa_funcionarios, faixa_clientes,
+                        areas_atuacao, sistemas, onboarding_concluido_em, onboarding_pulado)
+                values (:nome, :cnpj, :uf, :faixa_advogados, :faixa_funcionarios, :faixa_clientes,
+                        cast(:areas_atuacao as text[]), cast(:sistemas as text[]), now(), :pulado)
+                returning id
+                """
+            ),
+            {
+                "nome": dados["nome_escritorio"],
+                "cnpj": dados["cnpj"],
+                "uf": dados["uf"],
+                "faixa_advogados": dados["faixa_advogados"],
+                "faixa_funcionarios": dados["faixa_funcionarios"],
+                "faixa_clientes": dados["faixa_clientes"],
+                "areas_atuacao": list(dados["areas_atuacao"]),
+                "sistemas": list(dados["sistemas"]),
+                "pulado": dados["pulado"],
+            },
         ).scalar_one()
-        conn.execute(
+        atualizados = conn.execute(
             text(
                 """
                 update public.perfis
                    set escritorio_id = :escritorio_id,
                        papel = 'admin',
-                       nome = coalesce(nullif(:nome, ''), nome)
+                       nome = coalesce(nullif(:nome, ''), nome),
+                       cargo = :cargo,
+                       oab_numero = :oab_numero,
+                       oab_uf = :oab_uf,
+                       prioridade_inicial = :prioridade
                  where id = cast(:id as uuid) and escritorio_id is null
                 """
             ),
-            {"escritorio_id": escritorio_id, "nome": nome_usuario.strip(), "id": usuario_id},
-        )
+            {
+                "escritorio_id": escritorio_id,
+                "nome": dados["nome_usuario"],
+                "cargo": dados["cargo"],
+                "oab_numero": dados["oab_numero"],
+                "oab_uf": dados["oab_uf"],
+                "prioridade": dados["prioridade"],
+                "id": usuario_id,
+            },
+        ).rowcount
+        if not atualizados:
+            raise EscritorioJaExiste(usuario_id)  # desfaz a transação: nada de escritório órfão
+        _inserir_convites(conn, escritorio_id, dados.get("convites") or [], usuario_id)
         linha = conn.execute(text(_SELECT_PERFIL), {"id": usuario_id}).mappings().one()
     return dict(linha)
+
+
+def atualizar_escritorio(escritorio_id: str, dados: dict[str, Any]) -> None:
+    """Edição posterior dos dados do escritório (Home › Editar perfil do escritório)."""
+    with engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                update public.escritorios
+                   set nome = :nome, cnpj = :cnpj, uf = :uf,
+                       faixa_advogados = :faixa_advogados, faixa_funcionarios = :faixa_funcionarios,
+                       faixa_clientes = :faixa_clientes,
+                       areas_atuacao = cast(:areas_atuacao as text[]), sistemas = cast(:sistemas as text[])
+                 where id = cast(:id as uuid)
+                """
+            ),
+            {
+                "id": escritorio_id,
+                "nome": dados["nome_escritorio"],
+                "cnpj": dados["cnpj"],
+                "uf": dados["uf"],
+                "faixa_advogados": dados["faixa_advogados"],
+                "faixa_funcionarios": dados["faixa_funcionarios"],
+                "faixa_clientes": dados["faixa_clientes"],
+                "areas_atuacao": list(dados["areas_atuacao"]),
+                "sistemas": list(dados["sistemas"]),
+            },
+        )
+
+
+def atualizar_dados_pessoais(usuario_id: str, dados: dict[str, Any]) -> None:
+    with engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                update public.perfis
+                   set cargo = :cargo, oab_numero = :oab_numero, oab_uf = :oab_uf
+                 where id = cast(:id as uuid)
+                """
+            ),
+            {"id": usuario_id, "cargo": dados["cargo"], "oab_numero": dados["oab_numero"],
+             "oab_uf": dados["oab_uf"]},
+        )
+
+
+# --------------------------------------------------------------------------- equipe e convites
+
+def convites_pendentes_para(email: str) -> list[dict[str, Any]]:
+    """Convites ainda não aceitos para este e-mail, com o nome do escritório e de quem convidou."""
+    with engine().connect() as conn:
+        linhas = conn.execute(
+            text(
+                """
+                select c.id::text as id, c.escritorio_id::text as escritorio_id, e.nome as escritorio_nome,
+                       coalesce(nullif(p.nome, ''), p.email) as convidado_por
+                  from public.convites c
+                  join public.escritorios e on e.id = c.escritorio_id
+                  left join public.perfis p on p.id = c.convidado_por
+                 where c.email = :email and c.aceito_em is null
+                 order by c.criado_em desc
+                """
+            ),
+            {"email": (email or "").strip().lower()},
+        ).mappings().all()
+    return [dict(linha) for linha in linhas]
+
+
+def aceitar_convite(convite_id: str, usuario_id: str, email: str) -> Optional[dict[str, Any]]:
+    """Coloca o usuário no escritório do convite. Só vale se o convite for para o e-mail dele,
+    ainda estiver pendente e ele ainda não tiver escritório. Devolve o perfil atualizado, ou
+    None se o convite não valer mais."""
+    with engine().begin() as conn:
+        convite = conn.execute(
+            text(
+                """
+                update public.convites
+                   set aceito_em = now(), aceito_por = cast(:usuario_id as uuid)
+                 where id = cast(:id as uuid) and email = :email and aceito_em is null
+                returning escritorio_id, papel
+                """
+            ),
+            {"id": convite_id, "usuario_id": usuario_id, "email": (email or "").strip().lower()},
+        ).mappings().first()
+        if not convite:
+            return None
+        atualizados = conn.execute(
+            text(
+                """
+                update public.perfis set escritorio_id = :escritorio_id, papel = :papel
+                 where id = cast(:id as uuid) and escritorio_id is null
+                """
+            ),
+            {"escritorio_id": convite["escritorio_id"], "papel": convite["papel"], "id": usuario_id},
+        ).rowcount
+        if not atualizados:
+            raise EscritorioJaExiste(usuario_id)
+        linha = conn.execute(text(_SELECT_PERFIL), {"id": usuario_id}).mappings().one()
+    return dict(linha)
+
+
+def listar_equipe(escritorio_id: str) -> dict[str, list[dict[str, Any]]]:
+    with engine().connect() as conn:
+        membros = conn.execute(
+            text(
+                """
+                select id::text as id, email, nome, papel, cargo
+                  from public.perfis
+                 where escritorio_id = cast(:id as uuid)
+                 order by papel, lower(coalesce(nullif(nome, ''), email))
+                """
+            ),
+            {"id": escritorio_id},
+        ).mappings().all()
+        convites = conn.execute(
+            text(
+                """
+                select id::text as id, email, criado_em
+                  from public.convites
+                 where escritorio_id = cast(:id as uuid) and aceito_em is null
+                 order by criado_em desc
+                """
+            ),
+            {"id": escritorio_id},
+        ).mappings().all()
+    return {"membros": [dict(m) for m in membros], "convites": [dict(c) for c in convites]}
+
+
+def convidar(escritorio_id: str, emails: Iterable[str], convidado_por: str) -> int:
+    with engine().begin() as conn:
+        return _inserir_convites(conn, escritorio_id, emails, convidado_por)
+
+
+def cancelar_convite(escritorio_id: str, convite_id: str) -> None:
+    with engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                delete from public.convites
+                 where id = cast(:id as uuid) and escritorio_id = cast(:escritorio_id as uuid)
+                   and aceito_em is null
+                """
+            ),
+            {"id": convite_id, "escritorio_id": escritorio_id},
+        )
+
+
+def remover_membro(escritorio_id: str, usuario_id: str) -> None:
+    """Tira a pessoa do escritório (a conta dela continua existindo, só sem escritório)."""
+    with engine().begin() as conn:
+        conn.execute(
+            text(
+                """
+                update public.perfis set escritorio_id = null, papel = 'membro'
+                 where id = cast(:id as uuid) and escritorio_id = cast(:escritorio_id as uuid)
+                """
+            ),
+            {"id": usuario_id, "escritorio_id": escritorio_id},
+        )
 
 
 # --------------------------------------------------------------------------- estado do app
