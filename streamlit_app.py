@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import base64
+import copy
+import functools
 import html
 import json
 import mimetypes
@@ -70,6 +72,41 @@ CONECTOR_DESATIVADO_MSG = "Conector desativado nesta versão."
 
 from comunica_client import ComunicaClient, ComunicaError  # noqa: E402
 from datajud_client import DataJudClient, DataJudConfigError, DataJudError, NumeroProcessoCNJ  # noqa: E402
+import persistencia  # noqa: E402
+import telas_acesso  # noqa: E402
+
+
+def _salvar_estado() -> None:
+    """Grava no banco o que mudou no estado do app (só com usuário logado e estado carregado)."""
+    perfil = st.session_state.get("_perfil")
+    if not perfil or st.session_state.get("_estado_carregado") != perfil.get("escritorio_id"):
+        return
+    falhas = persistencia.salvar_se_mudou(st.session_state, perfil["escritorio_id"], perfil["id"])
+    if falhas and not st.session_state.get("_aviso_salvamento"):
+        st.toast("Não foi possível salvar algumas alterações agora. Vamos tentar de novo na próxima ação.",
+                 icon=":material/cloud_off:")
+    st.session_state["_aviso_salvamento"] = bool(falhas)
+
+
+def _com_salvamento(func: Callable) -> Callable:
+    """Diálogos e fragments rodam sem chegar ao fim do script; salva ao final de cada execução
+    deles também (inclusive quando terminam com st.rerun)."""
+    @functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        try:
+            return func(*args, **kwargs)
+        finally:
+            _salvar_estado()
+
+    return wrapper
+
+
+def dialogo(*args, **kwargs) -> Callable:
+    return lambda func: st.dialog(*args, **kwargs)(_com_salvamento(func))
+
+
+def fragmento(func: Callable) -> Callable:
+    return st.fragment(_com_salvamento(func))
 
 
 @st.cache_data
@@ -526,7 +563,7 @@ def status(message: str, kind: str = "neutral") -> None:
     st.markdown(f'<div class="status-{kind}">{message}</div>', unsafe_allow_html=True)
 
 
-@st.dialog("Processos cadastrados")
+@dialogo("Processos cadastrados")
 def show_processes_dialog() -> None:
     if not st.session_state.processes:
         status("Nenhum processo cadastrado ainda.")
@@ -541,7 +578,7 @@ def show_processes_dialog() -> None:
         )
 
 
-@st.dialog("CNPJs cadastrados")
+@dialogo("CNPJs cadastrados")
 def show_cnpjs_dialog() -> None:
     if not st.session_state.monitored_cnpjs:
         status("Nenhum CNPJ cadastrado ainda.")
@@ -1104,7 +1141,7 @@ def ultima_movimentacao_tcu(processo: dict):
     return ultima.get("Data"), ultima.get("Descrição")
 
 
-@st.dialog("Solicitar novo link de acesso", width="large")
+@dialogo("Solicitar novo link de acesso", width="large")
 def show_solicitar_link_dialog() -> None:
     alerts = collect_link_alerts()
     if not alerts:
@@ -1204,7 +1241,7 @@ def show_solicitar_link_dialog() -> None:
             st.error("Falha ao enviar: " + "; ".join(falhas))
 
 
-@st.fragment
+@fragmento
 def render_alerts_panel() -> None:
     """Sino independente, fixo no canto superior direito; o balão de notificações só
     aparece (sobreposto, sem alterar o layout da página) enquanto estiver expandido.
@@ -1281,7 +1318,7 @@ def render_alerts_panel() -> None:
                 show_solicitar_link_dialog()
 
 
-@st.dialog("Cadastrar link de acesso")
+@dialogo("Cadastrar link de acesso")
 def show_add_credencial_dialog() -> None:
     sei_process_options = ["(nenhum processo vinculado)"] + [p["number"] for p in st.session_state.sei_processes]
     with st.form("credencial_form", clear_on_submit=True):
@@ -1307,7 +1344,7 @@ def show_add_credencial_dialog() -> None:
             st.rerun()
 
 
-@st.dialog("Editar link de acesso")
+@dialogo("Editar link de acesso")
 def show_edit_credencial_dialog(index: int) -> None:
     item = st.session_state.credenciais[index]
     sei_process_options = ["(nenhum processo vinculado)"] + [p["number"] for p in st.session_state.sei_processes]
@@ -1357,7 +1394,7 @@ def show_edit_credencial_dialog(index: int) -> None:
         st.rerun()
 
 
-@st.dialog("Filtrar credenciais")
+@dialogo("Filtrar credenciais")
 def show_cred_filter_dialog() -> None:
     filters = st.session_state.setdefault("cred_filters", {"orgaos": []})
     orgao_options = sorted({item["org"] for item in st.session_state.credenciais})
@@ -1383,7 +1420,7 @@ def _sync_auth_env_var(item: dict) -> None:
         os.environ[env_var] = item["valor"]
 
 
-@st.dialog("Cadastrar autenticação")
+@dialogo("Cadastrar autenticação")
 def show_add_auth_dialog() -> None:
     with st.form("auth_form", clear_on_submit=True):
         auth_chave = st.text_input(
@@ -1414,7 +1451,7 @@ def show_add_auth_dialog() -> None:
             st.rerun()
 
 
-@st.dialog("Editar autenticação")
+@dialogo("Editar autenticação")
 def show_edit_auth_dialog(index: int) -> None:
     item = st.session_state.auth_credenciais[index]
     with st.form("auth_edit_form"):
@@ -1573,7 +1610,7 @@ def _render_movimentacoes_rows(rows: list[dict]) -> None:
     st.dataframe(rows_sorted, use_container_width=True, hide_index=True, column_config=column_config)
 
 
-@st.dialog("Últimas movimentações", width="large")
+@dialogo("Últimas movimentações", width="large")
 def show_movimentacoes_dialog(
     titulo: str,
     rows: list[dict] | None = None,
@@ -2207,19 +2244,20 @@ if "notifications_enabled" not in st.session_state:
     st.session_state.notifications_enabled = True
 if "alerta_vencimento_dias" not in st.session_state:
     st.session_state.alerta_vencimento_dias = 10
+EMAIL_TEMPLATE_PADRAO = {
+    "assunto": "Solicitação de renovação de link de acesso – Processo {processo}",
+    "corpo": (
+        "Prezados,\n\n"
+        "O link de acesso ao processo {processo} está com status: {status}.\n\n"
+        "Link atual: {link}\n\n"
+        "Solicitamos a gentileza de providenciar a emissão de um novo link de acesso.\n\n"
+        "Atenciosamente,\n"
+        "{usuario}\n"
+        "{escritorio}"
+    ),
+}
 if "email_template" not in st.session_state:
-    st.session_state.email_template = {
-        "assunto": "Solicitação de renovação de link de acesso – Processo {processo}",
-        "corpo": (
-            "Prezados,\n\n"
-            "O link de acesso ao processo {processo} está com status: {status}.\n\n"
-            "Link atual: {link}\n\n"
-            "Solicitamos a gentileza de providenciar a emissão de um novo link de acesso.\n\n"
-            "Atenciosamente,\n"
-            "{usuario}\n"
-            "{escritorio}"
-        ),
-    }
+    st.session_state.email_template = copy.deepcopy(EMAIL_TEMPLATE_PADRAO)
 
 if "auth_credenciais" not in st.session_state:
     st.session_state.auth_credenciais = [
@@ -2294,7 +2332,7 @@ SEI_CONSULTA_PUBLICA_URLS = {
 TCU_TIPOS = ["Sancionador", "Prestação de contas", "Convênio", "Outro"]
 
 
-@st.dialog("Cadastrar processo")
+@dialogo("Cadastrar processo")
 def show_add_process_dialog() -> None:
     with st.form("process_form", clear_on_submit=True):
         new_process_label = st.text_input("Interessado", placeholder="Ex.: Federação X")
@@ -2349,7 +2387,7 @@ def show_add_process_dialog() -> None:
                 st.rerun()
 
 
-@st.dialog("Cadastrar CNPJ")
+@dialogo("Cadastrar CNPJ")
 def show_add_cnpj_dialog() -> None:
     with st.form("cnpj_form", clear_on_submit=True):
         cnpj = st.text_input("CNPJ", placeholder="00.000.000/0000-00")
@@ -2404,7 +2442,7 @@ def show_add_cnpj_dialog() -> None:
                 st.rerun()
 
 
-@st.dialog("Editar processo")
+@dialogo("Editar processo")
 def show_edit_process_dialog(index: int) -> None:
     item = st.session_state.processes[index]
     with st.form("process_edit_form"):
@@ -2445,7 +2483,7 @@ def show_edit_process_dialog(index: int) -> None:
         st.rerun()
 
 
-@st.dialog("Editar CNPJ")
+@dialogo("Editar CNPJ")
 def show_edit_cnpj_dialog(index: int) -> None:
     item = st.session_state.monitored_cnpjs[index]
     with st.form("cnpj_edit_form"):
@@ -2479,7 +2517,7 @@ def show_edit_cnpj_dialog(index: int) -> None:
         st.rerun()
 
 
-@st.dialog("Filtrar processos")
+@dialogo("Filtrar processos")
 def show_process_filter_dialog() -> None:
     filters = st.session_state.setdefault("processo_filters", {"orgaos": []})
     orgao_options = sorted({resolve_orgao_label(p["number"]) for p in st.session_state.processes})
@@ -2497,7 +2535,7 @@ def show_process_filter_dialog() -> None:
             st.rerun()
 
 
-@st.dialog("Cadastrar processo administrativo")
+@dialogo("Cadastrar processo administrativo")
 def show_add_sei_process_dialog(sei_org_name: str | None = None) -> None:
     key_suffix = sei_org_name or "todos"
 
@@ -2561,7 +2599,7 @@ def show_add_sei_process_dialog(sei_org_name: str | None = None) -> None:
             st.rerun()
 
 
-@st.dialog("Filtrar processos")
+@dialogo("Filtrar processos")
 def show_sei_todos_filter_dialog() -> None:
     filters = st.session_state.setdefault("sei_todos_filters", {"orgaos": [], "status": []})
     orgao_options = sorted({p["org"] for p in st.session_state.sei_processes})
@@ -2585,7 +2623,7 @@ def show_sei_todos_filter_dialog() -> None:
             st.rerun()
 
 
-@st.dialog("Filtrar processos")
+@dialogo("Filtrar processos")
 def show_sei_filter_dialog(sei_org_name: str) -> None:
     state_key = f"sei_filters_{sei_org_name}"
     filters = st.session_state.setdefault(state_key, {"formas_acesso": []})
@@ -2606,7 +2644,7 @@ def show_sei_filter_dialog(sei_org_name: str) -> None:
             st.rerun()
 
 
-@st.dialog("Adicionar órgão")
+@dialogo("Adicionar órgão")
 def show_add_sei_orgao_dialog() -> None:
     with st.form("sei_add_orgao_form", clear_on_submit=True):
         new_sei_orgao = st.text_input(
@@ -2625,7 +2663,7 @@ def show_add_sei_orgao_dialog() -> None:
             st.rerun()
 
 
-@st.dialog("Filtrar processos")
+@dialogo("Filtrar processos")
 def show_sei_cadastro_todos_filter_dialog() -> None:
     filters = st.session_state.setdefault("sei_filters_todos", {"formas_acesso": [], "orgaos": []})
     orgao_options = sorted({p["org"] for p in st.session_state.sei_processes})
@@ -2649,7 +2687,7 @@ def show_sei_cadastro_todos_filter_dialog() -> None:
             st.rerun()
 
 
-@st.dialog("Editar processo administrativo")
+@dialogo("Editar processo administrativo")
 def show_edit_sei_process_dialog(index: int) -> None:
     item = st.session_state.sei_processes[index]
 
@@ -2742,7 +2780,7 @@ def show_edit_sei_process_dialog(index: int) -> None:
         st.rerun()
 
 
-@st.dialog("Filtrar processos TCU")
+@dialogo("Filtrar processos TCU")
 def show_tcu_filter_dialog() -> None:
     filters = st.session_state.setdefault("tcu_filters", {"tipos": []})
     tipo_options = sorted({p.get("tipo") for p in st.session_state.tcu_processes if p.get("tipo")})
@@ -2760,7 +2798,7 @@ def show_tcu_filter_dialog() -> None:
             st.rerun()
 
 
-@st.dialog("Filtrar processos")
+@dialogo("Filtrar processos")
 def show_painel_proc_filter_dialog() -> None:
     filters = st.session_state.setdefault("painel_proc_filters", {"sistemas": [], "responsaveis": []})
     sistema_options = [s for s in ["DJe", "SEI", "TCU"] if conector_ativo(s)]
@@ -2791,7 +2829,7 @@ def show_painel_proc_filter_dialog() -> None:
             st.rerun()
 
 
-@st.dialog("Filtrar CNPJs")
+@dialogo("Filtrar CNPJs")
 def show_painel_cnpj_filter_dialog() -> None:
     filters = st.session_state.setdefault("painel_cnpj_filters", {"responsaveis": []})
     responsavel_options = sorted({item.get("responsavel") or "não informado" for item in st.session_state.monitored_cnpjs})
@@ -2815,7 +2853,7 @@ def show_painel_cnpj_filter_dialog() -> None:
 DJE_BULK_CONSULTA_CONCORRENCIA = 5  # nº de consultas simultâneas — bem abaixo do limite de 120/min do DataJud
 
 
-@st.dialog("Consultar todos os processos (DJe)")
+@dialogo("Consultar todos os processos (DJe)")
 def show_painel_consultar_todos_proc_dialog(numeros: list[str]) -> None:
     total = len(numeros)
     resultado_key = "painel_consultar_todos_proc_resultado"
@@ -2876,7 +2914,7 @@ def show_painel_consultar_todos_proc_dialog(numeros: list[str]) -> None:
         _mostrar_resultado(sucesso, erros)
 
 
-@st.dialog("Consultar todos os CNPJs (DJe)")
+@dialogo("Consultar todos os CNPJs (DJe)")
 def show_painel_consultar_todos_cnpj_dialog(items: list[dict]) -> None:
     total = len(items)
     resultado_key = "painel_consultar_todos_cnpj_resultado"
@@ -2925,7 +2963,7 @@ def show_painel_consultar_todos_cnpj_dialog(items: list[dict]) -> None:
         _mostrar_resultado(sucesso, erros)
 
 
-@st.dialog("Cadastrar processo TCU")
+@dialogo("Cadastrar processo TCU")
 def show_add_tcu_process_dialog() -> None:
     with st.form("tcu_form", clear_on_submit=True):
         tcu_number = st.text_input("Número do processo (TC)", placeholder="Ex.: 012.345/2024-3", key="tcu_number")
@@ -2965,7 +3003,7 @@ def show_add_tcu_process_dialog() -> None:
                 st.rerun()
 
 
-@st.dialog("Editar processo TCU")
+@dialogo("Editar processo TCU")
 def show_edit_tcu_process_dialog(index: int) -> None:
     item = st.session_state.tcu_processes[index]
     with st.form("tcu_edit_form"):
@@ -3048,13 +3086,13 @@ MONITORAMENTO_INFO = {
 }
 
 
-@st.dialog("Como funciona esta consulta")
+@dialogo("Como funciona esta consulta")
 def show_monitoramento_info_dialog(sistema: str) -> None:
     st.markdown(f'<div class="eyebrow">{html.escape(sistema)}</div>', unsafe_allow_html=True)
     st.write(MONITORAMENTO_INFO.get(sistema, "Informações não disponíveis para este sistema."))
 
 
-@st.dialog("Configurações")
+@dialogo("Configurações")
 def show_settings_dialog() -> None:
     st.markdown('<div class="eyebrow">PALETA DE CORES</div>', unsafe_allow_html=True)
     for palette_name, colors in COLOR_PALETTES.items():
@@ -3112,7 +3150,7 @@ if "firm_profile" not in st.session_state:
     }
 
 
-@st.dialog("Perfil do escritório")
+@dialogo("Perfil do escritório")
 def show_profile_dialog() -> None:
     profile = st.session_state.firm_profile
     if profile.get("logo"):
@@ -3150,6 +3188,93 @@ def show_profile_dialog() -> None:
             }
             st.success("Perfil atualizado.")
             st.rerun()
+
+
+# ---------------------------------------------------------------------------
+# Acesso: login, cadastro do escritório (1º acesso) e carregamento do estado salvo.
+# Nada do app aparece antes disso; os dados de exemplo inicializados acima são
+# substituídos pelos dados salvos do escritório (ou por valores vazios, numa conta nova).
+# ---------------------------------------------------------------------------
+
+def _padroes_estado(perfil: dict, usuario: dict) -> dict[str, Callable]:
+    def _auth_credenciais_vazias() -> list[dict]:
+        modelos = st.session_state.get("auth_credenciais") or []
+        return [
+            {**item, "valor": "", "usuario": usuario["email"] if item.get("chave") == "E-mail" else ""}
+            for item in copy.deepcopy(modelos)
+        ]
+
+    return {
+        "sei_processes": list,
+        "sei_orgaos": list,
+        "credenciais": list,
+        "processes": list,
+        "monitored_cnpjs": list,
+        "djen_results": dict,
+        "datajud_results": dict,
+        "query_timestamps": dict,
+        "djen_cnpj_results": dict,
+        "cnpj_query_timestamps": dict,
+        "tcu_processes": list,
+        "tcu_push_processed_ids": set,
+        "firm_profile": lambda: {
+            "usuario": perfil.get("nome") or usuario.get("nome") or "",
+            "nome": perfil.get("escritorio_nome") or "",
+            "cnpj": "",
+            "endereco": "",
+            "area_atuacao": "",
+            "telefone": "",
+            "email": usuario["email"],
+            "logo": None,
+        },
+        "email_template": lambda: copy.deepcopy(EMAIL_TEMPLATE_PADRAO),
+        "alerta_vencimento_dias": lambda: 10,
+        "auth_credenciais": _auth_credenciais_vazias,
+        "email_sender_config": lambda: {"oauth_account": None},
+        "color_palette": lambda: "Camargos",
+        "notifications_enabled": lambda: True,
+    }
+
+
+def _logo_acesso() -> str:
+    # A tela de acesso tem fundo claro: usa sempre o logo escuro (o branco é para a barra lateral).
+    return load_logo_data_uri("logo.png")
+
+
+def sair_da_conta() -> None:
+    _salvar_estado()
+    st.session_state.clear()
+    st.rerun()
+
+
+_usuario_logado = st.session_state.get("_usuario")
+if _usuario_logado is None:
+    telas_acesso.render_pagina_acesso(_logo_acesso())
+    st.stop()
+
+_perfil_logado = st.session_state.get("_perfil") or {}
+if not _perfil_logado.get("escritorio_id"):
+    telas_acesso.render_cadastro_escritorio(_logo_acesso())
+    st.stop()
+
+if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
+    try:
+        _chaves_ilegiveis = persistencia.carregar_sessao(
+            st.session_state,
+            _perfil_logado["escritorio_id"],
+            _perfil_logado["id"],
+            _padroes_estado(_perfil_logado, _usuario_logado),
+        )
+    except Exception:
+        st.error("Não foi possível carregar os dados do seu escritório agora. Recarregue a página em instantes.")
+        st.stop()
+    st.session_state["_estado_carregado"] = _perfil_logado["escritorio_id"]
+    st.session_state.pop("process_number", None)
+    if _chaves_ilegiveis:
+        st.toast("Alguns dados salvos não puderam ser lidos e foram mantidos sem alteração no banco.",
+                 icon=":material/warning:")
+    if COLOR_PALETTES.get(st.session_state.color_palette) is not _active_palette:
+        st.rerun()  # a paleta salva é diferente da aplicada no topo desta execução
 
 
 with st.sidebar:
@@ -3244,6 +3369,7 @@ with st.sidebar:
     st.caption("AMBIENTE PILOTO")
     st.caption("v0.1 · debug local")
     st.caption("Conectores ativos: " + (", ".join(p for p in PLATAFORMAS if conector_ativo(p)) or "nenhum"))
+    st.caption(f"Conectado como {html.escape(_usuario_logado['email'])}")
 
 if "process_number" not in st.session_state:
     st.session_state.process_number = st.session_state.processes[0]["number"] if st.session_state.processes else ""
@@ -3287,13 +3413,8 @@ if module is None:
                 show_profile_dialog()
 
         with st.container(key="logout_button_wrap"):
-            st.button(
-                "Fazer Logout",
-                key="logout_button",
-                help="Ainda não disponível — módulo de autenticação em desenvolvimento",
-                disabled=True,
-                use_container_width=True,
-            )
+            if st.button("Fazer Logout", key="logout_button", use_container_width=True):
+                sair_da_conta()
 
 elif module == "Painel Geral":
     st.markdown(
@@ -4855,3 +4976,7 @@ elif module == "Tutorial":
             "no interpretador.",
             "neutral",
         )
+
+
+# Ao fim de cada execução completa, grava no banco o que mudou.
+_salvar_estado()
