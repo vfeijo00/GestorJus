@@ -40,6 +40,34 @@ for _google_env_var in ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"):
         except Exception:
             pass
 
+# Conectores ativos nesta versão, lidos de GESTORJUS_CONECTORES (variável de ambiente ou
+# st.secrets), separados por vírgula — ex.: "SEI" ou "DJe,DET,SEI,TCU". Padrão: só o SEI,
+# enquanto o backend é desenvolvido. Os conectores desligados somem da interface e não
+# fazem nenhuma chamada externa; o código deles continua no arquivo para religar depois.
+CONECTORES_PADRAO = "SEI"
+
+
+def _ler_conectores_ativos() -> frozenset[str]:
+    valor = os.environ.get("GESTORJUS_CONECTORES")
+    if valor is None:
+        try:
+            valor = st.secrets.get("GESTORJUS_CONECTORES")
+        except Exception:
+            valor = None
+    if valor is None:
+        valor = CONECTORES_PADRAO
+    return frozenset(parte.strip().upper() for parte in str(valor).split(",") if parte.strip())
+
+
+CONECTORES_ATIVOS = _ler_conectores_ativos()
+
+
+def conector_ativo(nome: str) -> bool:
+    return nome.upper() in CONECTORES_ATIVOS
+
+
+CONECTOR_DESATIVADO_MSG = "Conector desativado nesta versão."
+
 from comunica_client import ComunicaClient, ComunicaError  # noqa: E402
 from datajud_client import DataJudClient, DataJudConfigError, DataJudError, NumeroProcessoCNJ  # noqa: E402
 
@@ -932,6 +960,8 @@ def _extrair_assunto_corpo_gmail(mensagem_gmail: dict) -> tuple[str, str]:
 def sincronizar_tcu_push() -> tuple[int, list[str]]:
     """Lê a caixa do Gmail conectado em busca de e-mails de push do TCU e atualiza as
     movimentações dos processos cadastrados. Retorna (quantidade de movimentações novas, avisos)."""
+    if not conector_ativo("TCU"):
+        return 0, [CONECTOR_DESATIVADO_MSG]
     if not google_account_connected():
         return 0, ["Conecte sua conta Google em Autenticações para sincronizar automaticamente."]
     try:
@@ -1880,6 +1910,10 @@ def _aplicar_dje_processo_dados(process_number: str, dados: dict) -> tuple[bool,
 
 
 def consultar_dje_processo(process_number: str, *, silent: bool = False) -> tuple[bool, list[str]]:
+    if not conector_ativo("DJe"):
+        if not silent:
+            st.error(CONECTOR_DESATIVADO_MSG)
+        return False, [CONECTOR_DESATIVADO_MSG]
     try:
         parsed = NumeroProcessoCNJ.parse(process_number)
     except ValueError:
@@ -1954,6 +1988,10 @@ def _aplicar_dje_cnpj_dados(cnpj_key: str, dados: dict) -> tuple[bool, list[str]
 
 
 def consultar_dje_cnpj(cnpj_item: dict, *, silent: bool = False) -> tuple[bool, list[str]]:
+    if not conector_ativo("DJe"):
+        if not silent:
+            st.error(CONECTOR_DESATIVADO_MSG)
+        return False, [CONECTOR_DESATIVADO_MSG]
     cnpj_key = cnpj_item["cnpj"]
     dados = _fetch_dje_cnpj_dados(cnpj_item)
     obteve_dados, erros = _aplicar_dje_cnpj_dados(cnpj_key, dados)
@@ -2725,7 +2763,7 @@ def show_tcu_filter_dialog() -> None:
 @st.dialog("Filtrar processos")
 def show_painel_proc_filter_dialog() -> None:
     filters = st.session_state.setdefault("painel_proc_filters", {"sistemas": [], "responsaveis": []})
-    sistema_options = ["DJe", "SEI", "TCU"]
+    sistema_options = [s for s in ["DJe", "SEI", "TCU"] if conector_ativo(s)]
     selected_sistemas = st.multiselect(
         "Sistema",
         sistema_options,
@@ -3205,6 +3243,7 @@ with st.sidebar:
     st.divider()
     st.caption("AMBIENTE PILOTO")
     st.caption("v0.1 · debug local")
+    st.caption("Conectores ativos: " + (", ".join(p for p in PLATAFORMAS if conector_ativo(p)) or "nenhum"))
 
 if "process_number" not in st.session_state:
     st.session_state.process_number = st.session_state.processes[0]["number"] if st.session_state.processes else ""
@@ -3348,18 +3387,24 @@ elif module == "Painel Geral":
                 consultar_proc=item,
             )
 
-    painel_tab_processos, painel_tab_cnpj = st.tabs(["Processos", "CNPJ"])
+    _painel_tabs = st.tabs(["Processos", "CNPJ"] if conector_ativo("DJe") else ["Processos"])
+    painel_tab_processos = _painel_tabs[0]
 
     with painel_tab_processos:
         st.session_state.setdefault("painel_proc_filters", {"sistemas": [], "responsaveis": []})
-        if not st.session_state.processes and not st.session_state.sei_processes and not st.session_state.tcu_processes:
+        painel_proc_refs = [
+            (kind, item)
+            for kind, items in (
+                ("DJe", st.session_state.processes),
+                ("SEI", st.session_state.sei_processes),
+                ("TCU", st.session_state.tcu_processes),
+            )
+            if conector_ativo(kind)
+            for item in items
+        ]
+        if not painel_proc_refs:
             status("Nenhum processo monitorado ainda. Cadastre um processo para começar.", "warn")
         else:
-            painel_proc_refs = (
-                [("DJe", item) for item in st.session_state.processes]
-                + [("SEI", item) for item in st.session_state.sei_processes]
-                + [("TCU", item) for item in st.session_state.tcu_processes]
-            )
 
             painel_proc_search_col, painel_proc_hist_col = st.columns([3, 2])
             with painel_proc_search_col:
@@ -3401,7 +3446,7 @@ elif module == "Painel Geral":
             with painel_proc_toolbar:
                 if st.button(":material/filter_alt:", key="toolbar_filter_painel_proc", help="Filtrar"):
                     show_painel_proc_filter_dialog()
-                if st.button(
+                if conector_ativo("DJe") and st.button(
                     ":material/sync:",
                     key="toolbar_consultar_todos_painel_proc",
                     help="Consultar todos os processos DJe filtrados no DataJud/DJEN",
@@ -3456,109 +3501,110 @@ elif module == "Painel Geral":
                     kind, item = filtered_proc_refs[selected_rows[0]]
                     _abrir_dialog_painel_processo(kind, item)
 
-    with painel_tab_cnpj:
-        st.session_state.setdefault("painel_cnpj_filters", {"responsaveis": []})
-        if not st.session_state.monitored_cnpjs:
-            status("Nenhum CNPJ monitorado ainda. Cadastre um CNPJ para começar.", "warn")
-        else:
-            painel_cnpj_search_col, painel_cnpj_hist_col = st.columns([3, 2])
-            with painel_cnpj_search_col:
-                st.markdown('<div class="eyebrow">Buscar CNPJ:</div>', unsafe_allow_html=True)
-                painel_cnpj_search = st.text_input(
-                    "Buscar CNPJ",
-                    placeholder="Buscar por CNPJ, razão social ou interessado",
-                    key="painel_cnpj_search",
-                    label_visibility="collapsed",
-                )
-
-            painel_cnpj_toolbar = st.container(key="painel_cnpj_toolbar")
-
-            painel_cnpj_filters = st.session_state["painel_cnpj_filters"]
-            filtered_cnpj_items = st.session_state.monitored_cnpjs
-            if painel_cnpj_filters["responsaveis"]:
-                filtered_cnpj_items = [
-                    item for item in filtered_cnpj_items
-                    if (item.get("responsavel") or "não informado") in painel_cnpj_filters["responsaveis"]
-                ]
-            if painel_cnpj_search.strip():
-                painel_cnpj_term = painel_cnpj_search.strip().lower()
-                filtered_cnpj_items = [
-                    item for item in filtered_cnpj_items
-                    if painel_cnpj_term in format_cnpj_br(item["cnpj"]).lower()
-                    or painel_cnpj_term in item["cnpj"].lower()
-                    or painel_cnpj_term in item["label"].lower()
-                    or painel_cnpj_term in (item.get("interessado") or "").lower()
-                ]
-
-            with painel_cnpj_toolbar:
-                if st.button(":material/filter_alt:", key="toolbar_filter_painel_cnpj", help="Filtrar"):
-                    show_painel_cnpj_filter_dialog()
-                if st.button(
-                    ":material/sync:",
-                    key="toolbar_consultar_todos_painel_cnpj",
-                    help="Consultar todos os CNPJs filtrados no DJEN",
-                    disabled=not filtered_cnpj_items,
-                ):
-                    st.session_state.pop("painel_consultar_todos_cnpj_resultado", None)
-                    show_painel_consultar_todos_cnpj_dialog(filtered_cnpj_items)
-
-            cnpj_selected_rows: list[int] = []
-            if not filtered_cnpj_items:
-                status("Nenhum CNPJ encontrado para os filtros selecionados.")
+    if conector_ativo("DJe"):
+        with _painel_tabs[1]:
+            st.session_state.setdefault("painel_cnpj_filters", {"responsaveis": []})
+            if not st.session_state.monitored_cnpjs:
+                status("Nenhum CNPJ monitorado ainda. Cadastre um CNPJ para começar.", "warn")
             else:
-                painel_cnpj_rows = [
-                    {
-                        "CNPJ": format_cnpj_br(item["cnpj"]),
-                        "Interessado": item.get("interessado") or "não informado",
-                        "Sistema": "DJe",
-                        "Responsável": item.get("responsavel") or "não informado",
-                        "Razão Social": item["label"],
-                        "Última consulta": ultima_consulta_label(st.session_state.cnpj_query_timestamps.get(item["cnpj"])),
-                    }
-                    for item in filtered_cnpj_items
-                ]
-                painel_cnpj_styler = estilizar_responsavel(pd.DataFrame(painel_cnpj_rows)).apply(
-                    _ultima_consulta_row_style, axis=1
-                )
-                cnpj_selection = st.dataframe(
-                    painel_cnpj_styler,
-                    use_container_width=True,
-                    hide_index=True,
-                    on_select="rerun",
-                    selection_mode="single-row",
-                    key="painel_cnpj_table",
-                )
-                cnpj_selected_rows = cnpj_selection.get("selection", {}).get("rows", []) if cnpj_selection else []
-
-            with painel_cnpj_hist_col:
-                st.markdown('<div class="eyebrow">Ver histórico do CNPJ:</div>', unsafe_allow_html=True)
-                if st.button(
-                    "Consultar",
-                    key="painel_cnpj_ver_historico",
-                    type="primary",
-                    disabled=not cnpj_selected_rows,
-                    use_container_width=True,
-                ):
-                    item = filtered_cnpj_items[cnpj_selected_rows[0]]
-                    show_movimentacoes_dialog(
-                        item["label"],
-                        ultima_atualizacao=st.session_state.cnpj_query_timestamps.get(item["cnpj"]),
-                        consultar_action=lambda cnpj_item=item: consultar_dje_cnpj(cnpj_item),
-                        refresh=lambda cnpj_item=item: {
-                            "sources": {
-                                "Movimentações (DJe)": [],
-                                "Diário (DJEN)": movimentacoes_cnpj(cnpj_item["cnpj"]),
-                            },
-                            "ultima_atualizacao": st.session_state.cnpj_query_timestamps.get(cnpj_item["cnpj"]),
-                        },
-                        sources={
-                            "Movimentações (DJe)": [],
-                            "Diário (DJEN)": movimentacoes_cnpj(item["cnpj"]),
-                        },
-                        default_source="Diário (DJEN)",
-                        unavailable_sources={"Movimentações (DJe)": DJE_CNPJ_NOT_IMPLEMENTED_MSG},
-                        notice=_djen_notice_for(st.session_state.djen_cnpj_results.get(item["cnpj"])),
+                painel_cnpj_search_col, painel_cnpj_hist_col = st.columns([3, 2])
+                with painel_cnpj_search_col:
+                    st.markdown('<div class="eyebrow">Buscar CNPJ:</div>', unsafe_allow_html=True)
+                    painel_cnpj_search = st.text_input(
+                        "Buscar CNPJ",
+                        placeholder="Buscar por CNPJ, razão social ou interessado",
+                        key="painel_cnpj_search",
+                        label_visibility="collapsed",
                     )
+
+                painel_cnpj_toolbar = st.container(key="painel_cnpj_toolbar")
+
+                painel_cnpj_filters = st.session_state["painel_cnpj_filters"]
+                filtered_cnpj_items = st.session_state.monitored_cnpjs
+                if painel_cnpj_filters["responsaveis"]:
+                    filtered_cnpj_items = [
+                        item for item in filtered_cnpj_items
+                        if (item.get("responsavel") or "não informado") in painel_cnpj_filters["responsaveis"]
+                    ]
+                if painel_cnpj_search.strip():
+                    painel_cnpj_term = painel_cnpj_search.strip().lower()
+                    filtered_cnpj_items = [
+                        item for item in filtered_cnpj_items
+                        if painel_cnpj_term in format_cnpj_br(item["cnpj"]).lower()
+                        or painel_cnpj_term in item["cnpj"].lower()
+                        or painel_cnpj_term in item["label"].lower()
+                        or painel_cnpj_term in (item.get("interessado") or "").lower()
+                    ]
+
+                with painel_cnpj_toolbar:
+                    if st.button(":material/filter_alt:", key="toolbar_filter_painel_cnpj", help="Filtrar"):
+                        show_painel_cnpj_filter_dialog()
+                    if st.button(
+                        ":material/sync:",
+                        key="toolbar_consultar_todos_painel_cnpj",
+                        help="Consultar todos os CNPJs filtrados no DJEN",
+                        disabled=not filtered_cnpj_items,
+                    ):
+                        st.session_state.pop("painel_consultar_todos_cnpj_resultado", None)
+                        show_painel_consultar_todos_cnpj_dialog(filtered_cnpj_items)
+
+                cnpj_selected_rows: list[int] = []
+                if not filtered_cnpj_items:
+                    status("Nenhum CNPJ encontrado para os filtros selecionados.")
+                else:
+                    painel_cnpj_rows = [
+                        {
+                            "CNPJ": format_cnpj_br(item["cnpj"]),
+                            "Interessado": item.get("interessado") or "não informado",
+                            "Sistema": "DJe",
+                            "Responsável": item.get("responsavel") or "não informado",
+                            "Razão Social": item["label"],
+                            "Última consulta": ultima_consulta_label(st.session_state.cnpj_query_timestamps.get(item["cnpj"])),
+                        }
+                        for item in filtered_cnpj_items
+                    ]
+                    painel_cnpj_styler = estilizar_responsavel(pd.DataFrame(painel_cnpj_rows)).apply(
+                        _ultima_consulta_row_style, axis=1
+                    )
+                    cnpj_selection = st.dataframe(
+                        painel_cnpj_styler,
+                        use_container_width=True,
+                        hide_index=True,
+                        on_select="rerun",
+                        selection_mode="single-row",
+                        key="painel_cnpj_table",
+                    )
+                    cnpj_selected_rows = cnpj_selection.get("selection", {}).get("rows", []) if cnpj_selection else []
+
+                with painel_cnpj_hist_col:
+                    st.markdown('<div class="eyebrow">Ver histórico do CNPJ:</div>', unsafe_allow_html=True)
+                    if st.button(
+                        "Consultar",
+                        key="painel_cnpj_ver_historico",
+                        type="primary",
+                        disabled=not cnpj_selected_rows,
+                        use_container_width=True,
+                    ):
+                        item = filtered_cnpj_items[cnpj_selected_rows[0]]
+                        show_movimentacoes_dialog(
+                            item["label"],
+                            ultima_atualizacao=st.session_state.cnpj_query_timestamps.get(item["cnpj"]),
+                            consultar_action=lambda cnpj_item=item: consultar_dje_cnpj(cnpj_item),
+                            refresh=lambda cnpj_item=item: {
+                                "sources": {
+                                    "Movimentações (DJe)": [],
+                                    "Diário (DJEN)": movimentacoes_cnpj(cnpj_item["cnpj"]),
+                                },
+                                "ultima_atualizacao": st.session_state.cnpj_query_timestamps.get(cnpj_item["cnpj"]),
+                            },
+                            sources={
+                                "Movimentações (DJe)": [],
+                                "Diário (DJEN)": movimentacoes_cnpj(item["cnpj"]),
+                            },
+                            default_source="Diário (DJEN)",
+                            unavailable_sources={"Movimentações (DJe)": DJE_CNPJ_NOT_IMPLEMENTED_MSG},
+                            notice=_djen_notice_for(st.session_state.djen_cnpj_results.get(item["cnpj"])),
+                        )
 
 elif module == "Monitoramento":
     st.markdown(
@@ -3571,522 +3617,529 @@ elif module == "Monitoramento":
         unsafe_allow_html=True,
     )
 
-    mon_tab_dje, mon_tab_det, mon_tab_sei, mon_tab_tcu = st.tabs(PLATAFORMAS)
+    _mon_plataformas = [p for p in PLATAFORMAS if conector_ativo(p)]
+    if not _mon_plataformas:
+        status("Nenhum conector de monitoramento ativo nesta versão.", "warn")
+    _mon_tabs = dict(zip(_mon_plataformas, st.tabs(_mon_plataformas))) if _mon_plataformas else {}
 
-    with mon_tab_dje:
-        mon_cons_tab_cnpj, mon_cons_tab_cnj = st.tabs(["CNPJ", "Processos"])
+    if "DJe" in _mon_tabs:
+        with _mon_tabs["DJe"]:
+            mon_cons_tab_cnpj, mon_cons_tab_cnj = st.tabs(["CNPJ", "Processos"])
 
-        with mon_cons_tab_cnj:
-            if not st.session_state.processes:
-                status("Nenhum processo cadastrado ainda. Cadastre um processo para consultar.", "warn")
-            else:
-                process_options = [f"{item['label']} · {item['number']}" for item in st.session_state.processes]
-                current_number = st.session_state.process_number
-                default_index = next(
-                    (i for i, item in enumerate(st.session_state.processes) if item["number"] == current_number), 0
-                )
-                select_process_col, periodo_col = st.columns([2, 3])
-                with select_process_col:
-                    st.markdown('<div class="eyebrow">Selecionar processo:</div>', unsafe_allow_html=True)
-                    selected_process = st.selectbox(
-                        "Selecionar processo para consulta",
-                        process_options,
-                        index=default_index,
-                        key="consulta_select_process",
-                        label_visibility="collapsed",
-                    )
-                periodo_data_inicial, periodo_data_final = render_periodo_selector_row("dje_processo", periodo_col)
-                selected_index = process_options.index(selected_process)
-                st.session_state.process_number = st.session_state.processes[selected_index]["number"]
-                process_number = st.session_state.process_number
-                selected_label = st.session_state.processes[selected_index]["label"]
-
-                consultar_col, info_col = st.columns([4, 1])
-                with consultar_col:
-                    consultar_dje_clicked = st.button(
-                        "Consultar movimentações", type="primary", use_container_width=True, key="consultar_dje_processo"
-                    )
-                with info_col:
-                    if st.button("Informações", key="info_dje_processo", use_container_width=True):
-                        show_monitoramento_info_dialog("DJe")
-
-                if consultar_dje_clicked:
-                    with st.spinner("Consultando DataJud e DJEN..."):
-                        consultar_dje_processo(process_number)
-
-                djen_response = st.session_state.djen_results.get(process_number)
-                datajud_result = st.session_state.datajud_results.get(process_number)
-                last_query = st.session_state.query_timestamps.get(process_number)
-
-                datajud_rows = dje_datajud_rows(process_number)
-                djen_rows = dje_djen_rows(process_number)
-
-                datajud_rows_periodo = filter_rows_by_date_range(datajud_rows, periodo_data_inicial, periodo_data_final)
-                djen_rows_periodo = filter_rows_by_date_range(djen_rows, periodo_data_inicial, periodo_data_final)
-
-                summary_a, summary_b, summary_c = st.columns(3)
-                with summary_a:
-                    movements_found = len(datajud_rows_periodo) if datajud_result else "—"
-                    card("MOVIMENTAÇÕES ENCONTRADAS", str(movements_found), "DataJud")
-                with summary_b:
-                    publications_found = str(len(djen_rows_periodo)) if djen_response else "—"
-                    card("PUBLICAÇÕES NO DIÁRIO", publications_found, "DJEN")
-                with summary_c:
-                    last_query_label = last_query.strftime("%d/%m/%Y %H:%M") if last_query else "—"
-                    card("ÚLTIMA CONSULTA", last_query_label, "data e hora")
-
-                if notice := _djen_notice_for(djen_response):
-                    notice()
-                _render_datajud_notice_for(datajud_result)
-
-                if datajud_result:
-                    source = datajud_result["source"]
-                    assuntos = ", ".join(a.get("nome", "") for a in source.get("assuntos", []) if a.get("nome")) or "não informado"
-                    st.markdown('<div class="eyebrow" style="margin-top:1.2rem;">Dados do processo:</div>', unsafe_allow_html=True)
-                    st.markdown(
-                        f"**Classe:** {source.get('classe', {}).get('nome', 'não informada')} &nbsp;·&nbsp; "
-                        f"**Assunto:** {assuntos} &nbsp;·&nbsp; "
-                        f"**Grau:** {source.get('grau', 'não informado')} &nbsp;·&nbsp; "
-                        f"**Sistema:** {source.get('sistema', {}).get('nome', 'não informado')} &nbsp;·&nbsp; "
-                        f"**Ajuizamento:** {format_date_br(source.get('dataAjuizamento')) or 'não informado'}"
-                    )
-
-                if datajud_rows or djen_rows:
-                    timeline_source = st.segmented_control(
-                        "Fonte",
-                        ["Movimentações (DataJud)", "Diário (DJEN)"],
-                        default="Movimentações (DataJud)",
-                        key="timeline_source",
-                        label_visibility="collapsed",
-                    ) or "Movimentações (DataJud)"
-                    timeline_rows_all = datajud_rows if timeline_source == "Movimentações (DataJud)" else djen_rows
-                    timeline_rows = filter_rows_by_date_range(timeline_rows_all, periodo_data_inicial, periodo_data_final)
-                    if timeline_rows:
-                        timeline_rows = sorted(timeline_rows, key=lambda row: row.get("Data") or date.min, reverse=True)
-                        column_config = {"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")}
-                        if "Origem" in timeline_rows[0]:
-                            column_config["Origem"] = st.column_config.LinkColumn("Origem", display_text="Abrir ↗")
-                        st.dataframe(timeline_rows, use_container_width=True, hide_index=True, column_config=column_config)
-                    elif timeline_rows_all and (periodo_data_inicial or periodo_data_final):
-                        status("Nenhuma movimentação encontrada no período selecionado.", "warn")
-                    else:
-                        status("Nenhum registro disponível para esta visualização ainda.")
-
-        with mon_cons_tab_cnpj:
-            if not st.session_state.monitored_cnpjs:
-                status("Nenhum CNPJ cadastrado ainda. Cadastre um CNPJ para consultar.", "warn")
-            else:
-                cnpj_options = [f"{item['label']} · {format_cnpj_br(item['cnpj'])}" for item in st.session_state.monitored_cnpjs]
-
-                select_cnpj_col, cnpj_periodo_col = st.columns([2, 3])
-                with select_cnpj_col:
-                    st.markdown('<div class="eyebrow">Selecionar CNPJ:</div>', unsafe_allow_html=True)
-                    selected_cnpj_option = st.selectbox(
-                        "Selecionar CNPJ para consulta",
-                        cnpj_options,
-                        key="consulta_select_cnpj",
-                        label_visibility="collapsed",
-                    )
-                periodo_cnpj_data_inicial, periodo_cnpj_data_final = render_periodo_selector_row(
-                    "dje_cnpj", cnpj_periodo_col
-                )
-
-                selected_cnpj_index = cnpj_options.index(selected_cnpj_option)
-                selected_cnpj_item = st.session_state.monitored_cnpjs[selected_cnpj_index]
-                cnpj_key = selected_cnpj_item["cnpj"]
-
-                consultar_cnpj_col, info_cnpj_col = st.columns([4, 1])
-                with consultar_cnpj_col:
-                    consultar_cnpj_clicked = st.button(
-                        "Consultar movimentações", type="primary", use_container_width=True, key="consult_cnpj"
-                    )
-                with info_cnpj_col:
-                    if st.button("Informações", key="info_dje_cnpj", use_container_width=True):
-                        show_monitoramento_info_dialog("DJe")
-
-                if consultar_cnpj_clicked:
-                    with st.spinner("Consultando o DJe e DJEN..."):
-                        consultar_dje_cnpj(selected_cnpj_item)
-
-                djen_cnpj_response = st.session_state.djen_cnpj_results.get(cnpj_key)
-                last_cnpj_query = st.session_state.cnpj_query_timestamps.get(cnpj_key)
-
-                cnpj_djen_rows_all = movimentacoes_cnpj(cnpj_key)
-                cnpj_djen_rows_periodo = filter_rows_by_date_range(
-                    cnpj_djen_rows_all, periodo_cnpj_data_inicial, periodo_cnpj_data_final
-                )
-
-                summary_cnpj_a, summary_cnpj_b = st.columns(2)
-                with summary_cnpj_a:
-                    publications_found = str(len(cnpj_djen_rows_periodo)) if djen_cnpj_response else "—"
-                    card("PUBLICAÇÕES NO DIÁRIO", publications_found, "DJEN")
-                with summary_cnpj_b:
-                    last_cnpj_query_label = last_cnpj_query.strftime("%d/%m/%Y %H:%M") if last_cnpj_query else "—"
-                    card("ÚLTIMA CONSULTA", last_cnpj_query_label, "data e hora")
-
-                if notice := _djen_notice_for(djen_cnpj_response):
-                    notice()
-
-                if cnpj_djen_rows_all:
-                    cnpj_timeline_source = st.segmented_control(
-                        "Fonte",
-                        ["Movimentações (DJe)", "Diário (DJEN)"],
-                        default="Diário (DJEN)",
-                        key="cnpj_timeline_source",
-                        label_visibility="collapsed",
-                    ) or "Diário (DJEN)"
-                    if cnpj_timeline_source == "Movimentações (DJe)":
-                        status(DJE_CNPJ_NOT_IMPLEMENTED_MSG)
-                    else:
-                        cnpj_timeline_rows = filter_rows_by_date_range(
-                            cnpj_djen_rows_all, periodo_cnpj_data_inicial, periodo_cnpj_data_final
-                        )
-                        if cnpj_timeline_rows:
-                            cnpj_timeline_rows = sorted(cnpj_timeline_rows, key=lambda row: row.get("Data") or date.min, reverse=True)
-                            st.dataframe(
-                                cnpj_timeline_rows,
-                                use_container_width=True,
-                                hide_index=True,
-                                column_config={
-                                    "Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY"),
-                                    "Origem": st.column_config.LinkColumn("Origem", display_text="Abrir ↗"),
-                                },
-                            )
-                        elif cnpj_djen_rows_all and (periodo_cnpj_data_inicial or periodo_cnpj_data_final):
-                            status("Nenhuma movimentação encontrada no período selecionado.", "warn")
-                        else:
-                            status("Nenhum registro disponível para esta visualização ainda.")
+            with mon_cons_tab_cnj:
+                if not st.session_state.processes:
+                    status("Nenhum processo cadastrado ainda. Cadastre um processo para consultar.", "warn")
                 else:
-                    status("Nenhum registro disponível para esta visualização ainda.")
-
-    with mon_tab_det:
-        det_consultar_col, det_info_col = st.columns([4, 1])
-        with det_consultar_col:
-            st.button("Consultar DET", disabled=True, use_container_width=True, key="consultar_det")
-        with det_info_col:
-            if st.button("Informações", key="info_det", use_container_width=True):
-                show_monitoramento_info_dialog("DET")
-
-    with mon_tab_sei:
-
-        SEI_TODOS_ORGAOS = "Todos os Órgãos"
-        sei_cons_tab_labels = [SEI_TODOS_ORGAOS] + st.session_state.sei_orgaos
-        sei_cons_tabs = st.tabs(sei_cons_tab_labels)
-
-        with sei_cons_tabs[0]:
-            st.session_state.setdefault("sei_todos_filters", {"orgaos": [], "status": []})
-
-            search_col, ver_historico_col = st.columns([3, 2])
-            with search_col:
-                st.markdown('<div class="eyebrow">Buscar processo:</div>', unsafe_allow_html=True)
-                sei_search_all = st.text_input(
-                    "Buscar processo",
-                    placeholder="Buscar por número, interessado ou órgão",
-                    key="sei_search_todos",
-                    label_visibility="collapsed",
-                )
-
-            filter_row = st.container(key="sei_todos_toolbar")
-
-            sei_todos_filters = st.session_state["sei_todos_filters"]
-            filtered_all = st.session_state.sei_processes
-            if sei_todos_filters["orgaos"]:
-                filtered_all = [p for p in filtered_all if p["org"] in sei_todos_filters["orgaos"]]
-            if sei_todos_filters["status"]:
-                filtered_all = [p for p in filtered_all if sei_link_status(p)[1] in sei_todos_filters["status"]]
-            if sei_search_all.strip():
-                term_all = sei_search_all.strip().lower()
-                filtered_all = [
-                    p for p in filtered_all
-                    if term_all in p["number"].lower()
-                    or term_all in (p.get("interessado") or "").lower()
-                    or term_all in p["org"].lower()
-                ]
-
-            selected_rows: list[int] = []
-
-            with filter_row:
-                if st.button(":material/filter_alt:", key="toolbar_filter_sei_todos", help="Filtrar"):
-                    show_sei_todos_filter_dialog()
-
-            if not filtered_all:
-                status("Nenhum processo encontrado para os filtros selecionados.")
-            else:
-                table_rows = [
-                    {
-                        "Número": proc["number"],
-                        "Órgão": proc["org"],
-                        "Interessado": proc.get("interessado") or "não informado",
-                        "Responsável": proc.get("responsavel") or "não informado",
-                        "Link de acesso": sei_consultar_link(proc),
-                        "Status do link": sei_link_status(proc)[0],
-                    }
-                    for proc in filtered_all
-                ]
-                selection = st.dataframe(
-                    estilizar_responsavel(pd.DataFrame(table_rows)),
-                    use_container_width=True,
-                    hide_index=True,
-                    on_select="rerun",
-                    selection_mode="single-row",
-                    key="sei_todos_table",
-                    column_config={
-                        "Número": st.column_config.TextColumn("Número", width="small"),
-                        "Órgão": st.column_config.TextColumn("Órgão", width="medium"),
-                        "Interessado": st.column_config.TextColumn("Interessado", width="medium"),
-                        "Responsável": st.column_config.TextColumn("Responsável", width="medium"),
-                        "Link de acesso": st.column_config.LinkColumn(
-                            "Link de acesso", display_text="Abrir ↗", width="small"
-                        ),
-                        "Status do link": st.column_config.TextColumn("Status do link", width="medium"),
-                    },
-                )
-                selected_rows = selection.get("selection", {}).get("rows", []) if selection else []
-
-            with ver_historico_col:
-                st.markdown(
-                    '<div class="eyebrow">Selecione um processo para consultar.</div>',
-                    unsafe_allow_html=True,
-                )
-                if st.button(
-                    "Consultar movimentações",
-                    key="sei_todos_ver_historico",
-                    type="primary",
-                    disabled=not selected_rows,
-                    use_container_width=True,
-                ):
-                    selected_proc = filtered_all[selected_rows[0]]
-                    show_movimentacoes_dialog(
-                        f"{selected_proc['org']} · {selected_proc['number']}",
-                        movimentacoes_sei_processo(selected_proc),
-                        ultima_atualizacao=selected_proc.get("last_query"),
-                        consultar_link=sei_consultar_link(selected_proc),
-                        consultar_proc=selected_proc,
+                    process_options = [f"{item['label']} · {item['number']}" for item in st.session_state.processes]
+                    current_number = st.session_state.process_number
+                    default_index = next(
+                        (i for i, item in enumerate(st.session_state.processes) if item["number"] == current_number), 0
                     )
-
-        for sei_org_tab, sei_org_name in zip(sei_cons_tabs[1:], st.session_state.sei_orgaos):
-            with sei_org_tab:
-                org_processes = [p for p in st.session_state.sei_processes if p["org"] == sei_org_name]
-
-                if not org_processes:
-                    status(f"Nenhum processo cadastrado para {sei_org_name}. Cadastre um processo para consultar.", "warn")
-                else:
-                    process_options = [
-                        f"{p['number']} · {p.get('interessado') or 'sem interessado'}" for p in org_processes
-                    ]
-                    select_process_col, _spacer_col = st.columns([2, 3])
+                    select_process_col, periodo_col = st.columns([2, 3])
                     with select_process_col:
                         st.markdown('<div class="eyebrow">Selecionar processo:</div>', unsafe_allow_html=True)
                         selected_process = st.selectbox(
                             "Selecionar processo para consulta",
                             process_options,
-                            key=f"sei_select_process_{sei_org_name}",
+                            index=default_index,
+                            key="consulta_select_process",
                             label_visibility="collapsed",
                         )
+                    periodo_data_inicial, periodo_data_final = render_periodo_selector_row("dje_processo", periodo_col)
                     selected_index = process_options.index(selected_process)
-                    proc = org_processes[selected_index]
-
-                    link = sei_consultar_link(proc)
+                    st.session_state.process_number = st.session_state.processes[selected_index]["number"]
+                    process_number = st.session_state.process_number
+                    selected_label = st.session_state.processes[selected_index]["label"]
 
                     consultar_col, info_col = st.columns([4, 1])
                     with consultar_col:
-                        st.link_button(
-                            "Consultar movimentações",
-                            link or "#",
-                            type="primary",
-                            use_container_width=True,
-                            disabled=not link,
-                            key=f"consultar_sei_{sei_org_name}",
+                        consultar_dje_clicked = st.button(
+                            "Consultar movimentações", type="primary", use_container_width=True, key="consultar_dje_processo"
                         )
                     with info_col:
-                        if st.button("Informações", key=f"info_sei_{sei_org_name}", use_container_width=True):
-                            show_monitoramento_info_dialog("SEI")
+                        if st.button("Informações", key="info_dje_processo", use_container_width=True):
+                            show_monitoramento_info_dialog("DJe")
 
-                    if not link:
-                        if proc.get("forma_acesso") == "Consulta pública":
-                            status(
-                                f"Link do portal de consulta pública não cadastrado para {sei_org_name}.", "warn"
-                            )
-                        else:
-                            status("Link de acesso não cadastrado para este processo. Cadastre em Links e E-mails.", "warn")
+                    if consultar_dje_clicked:
+                        with st.spinner("Consultando DataJud e DJEN..."):
+                            consultar_dje_processo(process_number)
 
-                    ultima_data, ultima_descricao = ultima_movimentacao_sei(proc)
-                    last_query = proc.get("last_query")
+                    djen_response = st.session_state.djen_results.get(process_number)
+                    datajud_result = st.session_state.datajud_results.get(process_number)
+                    last_query = st.session_state.query_timestamps.get(process_number)
+
+                    datajud_rows = dje_datajud_rows(process_number)
+                    djen_rows = dje_djen_rows(process_number)
+
+                    datajud_rows_periodo = filter_rows_by_date_range(datajud_rows, periodo_data_inicial, periodo_data_final)
+                    djen_rows_periodo = filter_rows_by_date_range(djen_rows, periodo_data_inicial, periodo_data_final)
 
                     summary_a, summary_b, summary_c = st.columns(3)
                     with summary_a:
-                        card(
-                            "INTERESSADO",
-                            proc.get("interessado") or "não informado",
-                            proc.get("responsavel") or "sem responsável",
-                        )
+                        movements_found = len(datajud_rows_periodo) if datajud_result else "—"
+                        card("MOVIMENTAÇÕES ENCONTRADAS", str(movements_found), "DataJud")
                     with summary_b:
-                        card(
-                            "ÚLTIMA MOVIMENTAÇÃO",
-                            ultima_data.strftime("%d/%m/%Y") if ultima_data else "—",
-                            ultima_descricao or "sem registro",
-                        )
+                        publications_found = str(len(djen_rows_periodo)) if djen_response else "—"
+                        card("PUBLICAÇÕES NO DIÁRIO", publications_found, "DJEN")
                     with summary_c:
                         last_query_label = last_query.strftime("%d/%m/%Y %H:%M") if last_query else "—"
                         card("ÚLTIMA CONSULTA", last_query_label, "data e hora")
 
+                    if notice := _djen_notice_for(djen_response):
+                        notice()
+                    _render_datajud_notice_for(datajud_result)
+
+                    if datajud_result:
+                        source = datajud_result["source"]
+                        assuntos = ", ".join(a.get("nome", "") for a in source.get("assuntos", []) if a.get("nome")) or "não informado"
+                        st.markdown('<div class="eyebrow" style="margin-top:1.2rem;">Dados do processo:</div>', unsafe_allow_html=True)
+                        st.markdown(
+                            f"**Classe:** {source.get('classe', {}).get('nome', 'não informada')} &nbsp;·&nbsp; "
+                            f"**Assunto:** {assuntos} &nbsp;·&nbsp; "
+                            f"**Grau:** {source.get('grau', 'não informado')} &nbsp;·&nbsp; "
+                            f"**Sistema:** {source.get('sistema', {}).get('nome', 'não informado')} &nbsp;·&nbsp; "
+                            f"**Ajuizamento:** {format_date_br(source.get('dataAjuizamento')) or 'não informado'}"
+                        )
+
+                    if datajud_rows or djen_rows:
+                        timeline_source = st.segmented_control(
+                            "Fonte",
+                            ["Movimentações (DataJud)", "Diário (DJEN)"],
+                            default="Movimentações (DataJud)",
+                            key="timeline_source",
+                            label_visibility="collapsed",
+                        ) or "Movimentações (DataJud)"
+                        timeline_rows_all = datajud_rows if timeline_source == "Movimentações (DataJud)" else djen_rows
+                        timeline_rows = filter_rows_by_date_range(timeline_rows_all, periodo_data_inicial, periodo_data_final)
+                        if timeline_rows:
+                            timeline_rows = sorted(timeline_rows, key=lambda row: row.get("Data") or date.min, reverse=True)
+                            column_config = {"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")}
+                            if "Origem" in timeline_rows[0]:
+                                column_config["Origem"] = st.column_config.LinkColumn("Origem", display_text="Abrir ↗")
+                            st.dataframe(timeline_rows, use_container_width=True, hide_index=True, column_config=column_config)
+                        elif timeline_rows_all and (periodo_data_inicial or periodo_data_final):
+                            status("Nenhuma movimentação encontrada no período selecionado.", "warn")
+                        else:
+                            status("Nenhum registro disponível para esta visualização ainda.")
+
+            with mon_cons_tab_cnpj:
+                if not st.session_state.monitored_cnpjs:
+                    status("Nenhum CNPJ cadastrado ainda. Cadastre um CNPJ para consultar.", "warn")
+                else:
+                    cnpj_options = [f"{item['label']} · {format_cnpj_br(item['cnpj'])}" for item in st.session_state.monitored_cnpjs]
+
+                    select_cnpj_col, cnpj_periodo_col = st.columns([2, 3])
+                    with select_cnpj_col:
+                        st.markdown('<div class="eyebrow">Selecionar CNPJ:</div>', unsafe_allow_html=True)
+                        selected_cnpj_option = st.selectbox(
+                            "Selecionar CNPJ para consulta",
+                            cnpj_options,
+                            key="consulta_select_cnpj",
+                            label_visibility="collapsed",
+                        )
+                    periodo_cnpj_data_inicial, periodo_cnpj_data_final = render_periodo_selector_row(
+                        "dje_cnpj", cnpj_periodo_col
+                    )
+
+                    selected_cnpj_index = cnpj_options.index(selected_cnpj_option)
+                    selected_cnpj_item = st.session_state.monitored_cnpjs[selected_cnpj_index]
+                    cnpj_key = selected_cnpj_item["cnpj"]
+
+                    consultar_cnpj_col, info_cnpj_col = st.columns([4, 1])
+                    with consultar_cnpj_col:
+                        consultar_cnpj_clicked = st.button(
+                            "Consultar movimentações", type="primary", use_container_width=True, key="consult_cnpj"
+                        )
+                    with info_cnpj_col:
+                        if st.button("Informações", key="info_dje_cnpj", use_container_width=True):
+                            show_monitoramento_info_dialog("DJe")
+
+                    if consultar_cnpj_clicked:
+                        with st.spinner("Consultando o DJe e DJEN..."):
+                            consultar_dje_cnpj(selected_cnpj_item)
+
+                    djen_cnpj_response = st.session_state.djen_cnpj_results.get(cnpj_key)
+                    last_cnpj_query = st.session_state.cnpj_query_timestamps.get(cnpj_key)
+
+                    cnpj_djen_rows_all = movimentacoes_cnpj(cnpj_key)
+                    cnpj_djen_rows_periodo = filter_rows_by_date_range(
+                        cnpj_djen_rows_all, periodo_cnpj_data_inicial, periodo_cnpj_data_final
+                    )
+
+                    summary_cnpj_a, summary_cnpj_b = st.columns(2)
+                    with summary_cnpj_a:
+                        publications_found = str(len(cnpj_djen_rows_periodo)) if djen_cnpj_response else "—"
+                        card("PUBLICAÇÕES NO DIÁRIO", publications_found, "DJEN")
+                    with summary_cnpj_b:
+                        last_cnpj_query_label = last_cnpj_query.strftime("%d/%m/%Y %H:%M") if last_cnpj_query else "—"
+                        card("ÚLTIMA CONSULTA", last_cnpj_query_label, "data e hora")
+
+                    if notice := _djen_notice_for(djen_cnpj_response):
+                        notice()
+
+                    if cnpj_djen_rows_all:
+                        cnpj_timeline_source = st.segmented_control(
+                            "Fonte",
+                            ["Movimentações (DJe)", "Diário (DJEN)"],
+                            default="Diário (DJEN)",
+                            key="cnpj_timeline_source",
+                            label_visibility="collapsed",
+                        ) or "Diário (DJEN)"
+                        if cnpj_timeline_source == "Movimentações (DJe)":
+                            status(DJE_CNPJ_NOT_IMPLEMENTED_MSG)
+                        else:
+                            cnpj_timeline_rows = filter_rows_by_date_range(
+                                cnpj_djen_rows_all, periodo_cnpj_data_inicial, periodo_cnpj_data_final
+                            )
+                            if cnpj_timeline_rows:
+                                cnpj_timeline_rows = sorted(cnpj_timeline_rows, key=lambda row: row.get("Data") or date.min, reverse=True)
+                                st.dataframe(
+                                    cnpj_timeline_rows,
+                                    use_container_width=True,
+                                    hide_index=True,
+                                    column_config={
+                                        "Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY"),
+                                        "Origem": st.column_config.LinkColumn("Origem", display_text="Abrir ↗"),
+                                    },
+                                )
+                            elif cnpj_djen_rows_all and (periodo_cnpj_data_inicial or periodo_cnpj_data_final):
+                                status("Nenhuma movimentação encontrada no período selecionado.", "warn")
+                            else:
+                                status("Nenhum registro disponível para esta visualização ainda.")
+                    else:
+                        status("Nenhum registro disponível para esta visualização ainda.")
+
+    if "DET" in _mon_tabs:
+        with _mon_tabs["DET"]:
+            det_consultar_col, det_info_col = st.columns([4, 1])
+            with det_consultar_col:
+                st.button("Consultar DET", disabled=True, use_container_width=True, key="consultar_det")
+            with det_info_col:
+                if st.button("Informações", key="info_det", use_container_width=True):
+                    show_monitoramento_info_dialog("DET")
+
+    if "SEI" in _mon_tabs:
+        with _mon_tabs["SEI"]:
+
+            SEI_TODOS_ORGAOS = "Todos os Órgãos"
+            sei_cons_tab_labels = [SEI_TODOS_ORGAOS] + st.session_state.sei_orgaos
+            sei_cons_tabs = st.tabs(sei_cons_tab_labels)
+
+            with sei_cons_tabs[0]:
+                st.session_state.setdefault("sei_todos_filters", {"orgaos": [], "status": []})
+
+                search_col, ver_historico_col = st.columns([3, 2])
+                with search_col:
+                    st.markdown('<div class="eyebrow">Buscar processo:</div>', unsafe_allow_html=True)
+                    sei_search_all = st.text_input(
+                        "Buscar processo",
+                        placeholder="Buscar por número, interessado ou órgão",
+                        key="sei_search_todos",
+                        label_visibility="collapsed",
+                    )
+
+                filter_row = st.container(key="sei_todos_toolbar")
+
+                sei_todos_filters = st.session_state["sei_todos_filters"]
+                filtered_all = st.session_state.sei_processes
+                if sei_todos_filters["orgaos"]:
+                    filtered_all = [p for p in filtered_all if p["org"] in sei_todos_filters["orgaos"]]
+                if sei_todos_filters["status"]:
+                    filtered_all = [p for p in filtered_all if sei_link_status(p)[1] in sei_todos_filters["status"]]
+                if sei_search_all.strip():
+                    term_all = sei_search_all.strip().lower()
+                    filtered_all = [
+                        p for p in filtered_all
+                        if term_all in p["number"].lower()
+                        or term_all in (p.get("interessado") or "").lower()
+                        or term_all in p["org"].lower()
+                    ]
+
+                selected_rows: list[int] = []
+
+                with filter_row:
+                    if st.button(":material/filter_alt:", key="toolbar_filter_sei_todos", help="Filtrar"):
+                        show_sei_todos_filter_dialog()
+
+                if not filtered_all:
+                    status("Nenhum processo encontrado para os filtros selecionados.")
+                else:
+                    table_rows = [
+                        {
+                            "Número": proc["number"],
+                            "Órgão": proc["org"],
+                            "Interessado": proc.get("interessado") or "não informado",
+                            "Responsável": proc.get("responsavel") or "não informado",
+                            "Link de acesso": sei_consultar_link(proc),
+                            "Status do link": sei_link_status(proc)[0],
+                        }
+                        for proc in filtered_all
+                    ]
+                    selection = st.dataframe(
+                        estilizar_responsavel(pd.DataFrame(table_rows)),
+                        use_container_width=True,
+                        hide_index=True,
+                        on_select="rerun",
+                        selection_mode="single-row",
+                        key="sei_todos_table",
+                        column_config={
+                            "Número": st.column_config.TextColumn("Número", width="small"),
+                            "Órgão": st.column_config.TextColumn("Órgão", width="medium"),
+                            "Interessado": st.column_config.TextColumn("Interessado", width="medium"),
+                            "Responsável": st.column_config.TextColumn("Responsável", width="medium"),
+                            "Link de acesso": st.column_config.LinkColumn(
+                                "Link de acesso", display_text="Abrir ↗", width="small"
+                            ),
+                            "Status do link": st.column_config.TextColumn("Status do link", width="medium"),
+                        },
+                    )
+                    selected_rows = selection.get("selection", {}).get("rows", []) if selection else []
+
+                with ver_historico_col:
                     st.markdown(
-                        '<div class="eyebrow" style="margin-top:1.2rem;">Movimentações registradas:</div>',
+                        '<div class="eyebrow">Selecione um processo para consultar.</div>',
                         unsafe_allow_html=True,
                     )
-                    mov_rows = movimentacoes_sei_processo(proc)
-                    if mov_rows:
-                        mov_rows_sorted = sorted(mov_rows, key=lambda r: r.get("Data") or date.min, reverse=True)
+                    if st.button(
+                        "Consultar movimentações",
+                        key="sei_todos_ver_historico",
+                        type="primary",
+                        disabled=not selected_rows,
+                        use_container_width=True,
+                    ):
+                        selected_proc = filtered_all[selected_rows[0]]
+                        show_movimentacoes_dialog(
+                            f"{selected_proc['org']} · {selected_proc['number']}",
+                            movimentacoes_sei_processo(selected_proc),
+                            ultima_atualizacao=selected_proc.get("last_query"),
+                            consultar_link=sei_consultar_link(selected_proc),
+                            consultar_proc=selected_proc,
+                        )
+
+            for sei_org_tab, sei_org_name in zip(sei_cons_tabs[1:], st.session_state.sei_orgaos):
+                with sei_org_tab:
+                    org_processes = [p for p in st.session_state.sei_processes if p["org"] == sei_org_name]
+
+                    if not org_processes:
+                        status(f"Nenhum processo cadastrado para {sei_org_name}. Cadastre um processo para consultar.", "warn")
+                    else:
+                        process_options = [
+                            f"{p['number']} · {p.get('interessado') or 'sem interessado'}" for p in org_processes
+                        ]
+                        select_process_col, _spacer_col = st.columns([2, 3])
+                        with select_process_col:
+                            st.markdown('<div class="eyebrow">Selecionar processo:</div>', unsafe_allow_html=True)
+                            selected_process = st.selectbox(
+                                "Selecionar processo para consulta",
+                                process_options,
+                                key=f"sei_select_process_{sei_org_name}",
+                                label_visibility="collapsed",
+                            )
+                        selected_index = process_options.index(selected_process)
+                        proc = org_processes[selected_index]
+
+                        link = sei_consultar_link(proc)
+
+                        consultar_col, info_col = st.columns([4, 1])
+                        with consultar_col:
+                            st.link_button(
+                                "Consultar movimentações",
+                                link or "#",
+                                type="primary",
+                                use_container_width=True,
+                                disabled=not link,
+                                key=f"consultar_sei_{sei_org_name}",
+                            )
+                        with info_col:
+                            if st.button("Informações", key=f"info_sei_{sei_org_name}", use_container_width=True):
+                                show_monitoramento_info_dialog("SEI")
+
+                        if not link:
+                            if proc.get("forma_acesso") == "Consulta pública":
+                                status(
+                                    f"Link do portal de consulta pública não cadastrado para {sei_org_name}.", "warn"
+                                )
+                            else:
+                                status("Link de acesso não cadastrado para este processo. Cadastre em Links e E-mails.", "warn")
+
+                        ultima_data, ultima_descricao = ultima_movimentacao_sei(proc)
+                        last_query = proc.get("last_query")
+
+                        summary_a, summary_b, summary_c = st.columns(3)
+                        with summary_a:
+                            card(
+                                "INTERESSADO",
+                                proc.get("interessado") or "não informado",
+                                proc.get("responsavel") or "sem responsável",
+                            )
+                        with summary_b:
+                            card(
+                                "ÚLTIMA MOVIMENTAÇÃO",
+                                ultima_data.strftime("%d/%m/%Y") if ultima_data else "—",
+                                ultima_descricao or "sem registro",
+                            )
+                        with summary_c:
+                            last_query_label = last_query.strftime("%d/%m/%Y %H:%M") if last_query else "—"
+                            card("ÚLTIMA CONSULTA", last_query_label, "data e hora")
+
+                        st.markdown(
+                            '<div class="eyebrow" style="margin-top:1.2rem;">Movimentações registradas:</div>',
+                            unsafe_allow_html=True,
+                        )
+                        mov_rows = movimentacoes_sei_processo(proc)
+                        if mov_rows:
+                            mov_rows_sorted = sorted(mov_rows, key=lambda r: r.get("Data") or date.min, reverse=True)
+                            st.dataframe(
+                                mov_rows_sorted,
+                                use_container_width=True,
+                                hide_index=True,
+                                column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")},
+                            )
+                        else:
+                            status("Nenhuma movimentação registrada ainda para este processo.")
+
+    if "TCU" in _mon_tabs:
+        with _mon_tabs["TCU"]:
+            _tcu_conectado = google_account_connected()
+
+            if not st.session_state.tcu_processes:
+                status("Nenhum processo TCU cadastrado ainda. Cadastre um processo para consultar.", "warn")
+            else:
+                tcu_process_options = [
+                    f"{p['number']} · {p.get('interessado') or 'sem interessado'}" for p in st.session_state.tcu_processes
+                ]
+                select_tcu_col, sync_tcu_col = st.columns([2, 3])
+                with select_tcu_col:
+                    st.markdown('<div class="eyebrow">Selecionar processo:</div>', unsafe_allow_html=True)
+                    selected_tcu_process = st.selectbox(
+                        "Selecionar processo TCU",
+                        tcu_process_options,
+                        key="tcu_select_process",
+                        label_visibility="collapsed",
+                    )
+                with sync_tcu_col:
+                    st.markdown('<div class="eyebrow">Sincronizar com Push:</div>', unsafe_allow_html=True)
+                    if st.button(
+                        "Sincronizar",
+                        use_container_width=True,
+                        key="sincronizar_tcu",
+                        disabled=not _tcu_conectado,
+                        help="Lê a caixa do Gmail conectado em busca de e-mails de push do TCU."
+                        if _tcu_conectado else "Conecte sua conta Google em Autenticações primeiro.",
+                    ):
+                        with st.spinner("Sincronizando..."):
+                            tcu_novos, tcu_avisos = sincronizar_tcu_push()
+                        if tcu_novos:
+                            st.success(f"{tcu_novos} nova(s) movimentação(ões) importada(s).")
+                        elif not tcu_avisos:
+                            st.info("Nenhuma movimentação nova encontrada.")
+                        for tcu_aviso in tcu_avisos:
+                            st.warning(tcu_aviso)
+
+                selected_tcu_index = tcu_process_options.index(selected_tcu_process)
+                tcu_proc = st.session_state.tcu_processes[selected_tcu_index]
+
+                tcu_consultar_url = tcu_proc.get("conecta_url") or tcu_conecta_url(tcu_proc["number"])
+
+                consultar_tcu_col, info_tcu_col = st.columns([4, 1])
+                with consultar_tcu_col:
+                    st.link_button(
+                        "Consultar no Conecta TCU",
+                        tcu_consultar_url,
+                        type="primary",
+                        use_container_width=True,
+                        key="consultar_tcu_processo",
+                    )
+                st.caption(
+                    "Exige login no Conecta TCU (histórico completo). Sem login? "
+                    f"[Busca pública, sem login ↗]({tcu_pesquisa_publica_url(tcu_proc['number'])})"
+                )
+                with info_tcu_col:
+                    if st.button("Informações", key="info_tcu", use_container_width=True):
+                        show_monitoramento_info_dialog("TCU")
+
+                tcu_ultima_data, tcu_ultima_descricao = ultima_movimentacao_tcu(tcu_proc)
+                tcu_last_query = tcu_proc.get("last_query")
+
+                tcu_summary_a, tcu_summary_b, tcu_summary_c = st.columns(3)
+                with tcu_summary_a:
+                    card(
+                        "INTERESSADO",
+                        tcu_proc.get("interessado") or "não informado",
+                        tcu_proc.get("responsavel") or "sem responsável",
+                    )
+                with tcu_summary_b:
+                    card(
+                        "ÚLTIMA MOVIMENTAÇÃO",
+                        tcu_ultima_data.strftime("%d/%m/%Y") if tcu_ultima_data else "—",
+                        tcu_ultima_descricao or "sem registro",
+                    )
+                with tcu_summary_c:
+                    tcu_last_query_label = tcu_last_query.strftime("%d/%m/%Y %H:%M") if tcu_last_query else "—"
+                    card("ÚLTIMA CONSULTA", tcu_last_query_label, "data e hora")
+
+                st.markdown(
+                    '<div class="eyebrow" style="margin-top:1.2rem;">Movimentações registradas:</div>',
+                    unsafe_allow_html=True,
+                )
+                tcu_fonte = st.segmented_control(
+                    "Fonte",
+                    ["Push", "Conecta TCU"],
+                    default="Push",
+                    key=f"tcu_fonte_{tcu_proc['number']}",
+                    label_visibility="collapsed",
+                ) or "Push"
+
+                if tcu_fonte == "Push":
+                    tcu_mov_rows = movimentacoes_tcu_processo(tcu_proc)
+                    if tcu_mov_rows:
+                        tcu_mov_rows_sorted = sorted(tcu_mov_rows, key=lambda r: r.get("Data") or date.min, reverse=True)
                         st.dataframe(
-                            mov_rows_sorted,
+                            tcu_mov_rows_sorted,
                             use_container_width=True,
                             hide_index=True,
                             column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")},
                         )
                     else:
-                        status("Nenhuma movimentação registrada ainda para este processo.")
-
-    with mon_tab_tcu:
-        _tcu_conectado = google_account_connected()
-
-        if not st.session_state.tcu_processes:
-            status("Nenhum processo TCU cadastrado ainda. Cadastre um processo para consultar.", "warn")
-        else:
-            tcu_process_options = [
-                f"{p['number']} · {p.get('interessado') or 'sem interessado'}" for p in st.session_state.tcu_processes
-            ]
-            select_tcu_col, sync_tcu_col = st.columns([2, 3])
-            with select_tcu_col:
-                st.markdown('<div class="eyebrow">Selecionar processo:</div>', unsafe_allow_html=True)
-                selected_tcu_process = st.selectbox(
-                    "Selecionar processo TCU",
-                    tcu_process_options,
-                    key="tcu_select_process",
-                    label_visibility="collapsed",
-                )
-            with sync_tcu_col:
-                st.markdown('<div class="eyebrow">Sincronizar com Push:</div>', unsafe_allow_html=True)
-                if st.button(
-                    "Sincronizar",
-                    use_container_width=True,
-                    key="sincronizar_tcu",
-                    disabled=not _tcu_conectado,
-                    help="Lê a caixa do Gmail conectado em busca de e-mails de push do TCU."
-                    if _tcu_conectado else "Conecte sua conta Google em Autenticações primeiro.",
-                ):
-                    with st.spinner("Sincronizando..."):
-                        tcu_novos, tcu_avisos = sincronizar_tcu_push()
-                    if tcu_novos:
-                        st.success(f"{tcu_novos} nova(s) movimentação(ões) importada(s).")
-                    elif not tcu_avisos:
-                        st.info("Nenhuma movimentação nova encontrada.")
-                    for tcu_aviso in tcu_avisos:
-                        st.warning(tcu_aviso)
-
-            selected_tcu_index = tcu_process_options.index(selected_tcu_process)
-            tcu_proc = st.session_state.tcu_processes[selected_tcu_index]
-
-            tcu_consultar_url = tcu_proc.get("conecta_url") or tcu_conecta_url(tcu_proc["number"])
-
-            consultar_tcu_col, info_tcu_col = st.columns([4, 1])
-            with consultar_tcu_col:
-                st.link_button(
-                    "Consultar no Conecta TCU",
-                    tcu_consultar_url,
-                    type="primary",
-                    use_container_width=True,
-                    key="consultar_tcu_processo",
-                )
-            st.caption(
-                "Exige login no Conecta TCU (histórico completo). Sem login? "
-                f"[Busca pública, sem login ↗]({tcu_pesquisa_publica_url(tcu_proc['number'])})"
-            )
-            with info_tcu_col:
-                if st.button("Informações", key="info_tcu", use_container_width=True):
-                    show_monitoramento_info_dialog("TCU")
-
-            tcu_ultima_data, tcu_ultima_descricao = ultima_movimentacao_tcu(tcu_proc)
-            tcu_last_query = tcu_proc.get("last_query")
-
-            tcu_summary_a, tcu_summary_b, tcu_summary_c = st.columns(3)
-            with tcu_summary_a:
-                card(
-                    "INTERESSADO",
-                    tcu_proc.get("interessado") or "não informado",
-                    tcu_proc.get("responsavel") or "sem responsável",
-                )
-            with tcu_summary_b:
-                card(
-                    "ÚLTIMA MOVIMENTAÇÃO",
-                    tcu_ultima_data.strftime("%d/%m/%Y") if tcu_ultima_data else "—",
-                    tcu_ultima_descricao or "sem registro",
-                )
-            with tcu_summary_c:
-                tcu_last_query_label = tcu_last_query.strftime("%d/%m/%Y %H:%M") if tcu_last_query else "—"
-                card("ÚLTIMA CONSULTA", tcu_last_query_label, "data e hora")
-
-            st.markdown(
-                '<div class="eyebrow" style="margin-top:1.2rem;">Movimentações registradas:</div>',
-                unsafe_allow_html=True,
-            )
-            tcu_fonte = st.segmented_control(
-                "Fonte",
-                ["Push", "Conecta TCU"],
-                default="Push",
-                key=f"tcu_fonte_{tcu_proc['number']}",
-                label_visibility="collapsed",
-            ) or "Push"
-
-            if tcu_fonte == "Push":
-                tcu_mov_rows = movimentacoes_tcu_processo(tcu_proc)
-                if tcu_mov_rows:
-                    tcu_mov_rows_sorted = sorted(tcu_mov_rows, key=lambda r: r.get("Data") or date.min, reverse=True)
-                    st.dataframe(
-                        tcu_mov_rows_sorted,
-                        use_container_width=True,
-                        hide_index=True,
-                        column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")},
-                    )
+                        status(
+                            "Nenhuma movimentação via Push ainda. Sincronize ou aguarde a próxima movimentação.", "warn"
+                        )
                 else:
-                    status(
-                        "Nenhuma movimentação via Push ainda. Sincronize ou aguarde a próxima movimentação.", "warn"
-                    )
-            else:
-                with st.expander(
-                    "Colar histórico do Conecta TCU",
-                    expanded=not tcu_proc.get("movements_conecta"),
-                ):
-                    st.caption(
-                        "Na aba HISTÓRICO do Conecta TCU, selecione e copie as linhas do processo e cole abaixo. "
-                        "Formato esperado por linha: \"DD/MM/AAAA HH:MM:SS - descrição\"."
-                    )
-                    tcu_conecta_texto = st.text_area(
-                        "Colar histórico",
-                        height=150,
-                        key=f"tcu_conecta_paste_{tcu_proc['number']}",
-                        label_visibility="collapsed",
-                    )
-                    if st.button("Importar", key=f"tcu_conecta_import_{tcu_proc['number']}"):
-                        tcu_conecta_novos = importar_historico_conecta_tcu(tcu_proc, tcu_conecta_texto)
-                        if tcu_conecta_novos:
-                            st.success(f"{tcu_conecta_novos} movimentação(ões) nova(s) importada(s).")
-                        else:
-                            st.warning("Nenhuma movimentação nova reconhecida nesse texto.")
-                        st.rerun()
+                    with st.expander(
+                        "Colar histórico do Conecta TCU",
+                        expanded=not tcu_proc.get("movements_conecta"),
+                    ):
+                        st.caption(
+                            "Na aba HISTÓRICO do Conecta TCU, selecione e copie as linhas do processo e cole abaixo. "
+                            "Formato esperado por linha: \"DD/MM/AAAA HH:MM:SS - descrição\"."
+                        )
+                        tcu_conecta_texto = st.text_area(
+                            "Colar histórico",
+                            height=150,
+                            key=f"tcu_conecta_paste_{tcu_proc['number']}",
+                            label_visibility="collapsed",
+                        )
+                        if st.button("Importar", key=f"tcu_conecta_import_{tcu_proc['number']}"):
+                            tcu_conecta_novos = importar_historico_conecta_tcu(tcu_proc, tcu_conecta_texto)
+                            if tcu_conecta_novos:
+                                st.success(f"{tcu_conecta_novos} movimentação(ões) nova(s) importada(s).")
+                            else:
+                                st.warning("Nenhuma movimentação nova reconhecida nesse texto.")
+                            st.rerun()
 
-                tcu_mov_rows_conecta = movimentacoes_tcu_conecta(tcu_proc)
-                if tcu_mov_rows_conecta:
-                    tcu_mov_rows_conecta_sorted = sorted(
-                        tcu_mov_rows_conecta, key=lambda r: r.get("Data") or date.min, reverse=True
-                    )
-                    st.dataframe(
-                        tcu_mov_rows_conecta_sorted,
-                        use_container_width=True,
-                        hide_index=True,
-                        column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")},
-                    )
-                else:
-                    status("Nenhuma movimentação do Conecta TCU importada ainda.", "warn")
+                    tcu_mov_rows_conecta = movimentacoes_tcu_conecta(tcu_proc)
+                    if tcu_mov_rows_conecta:
+                        tcu_mov_rows_conecta_sorted = sorted(
+                            tcu_mov_rows_conecta, key=lambda r: r.get("Data") or date.min, reverse=True
+                        )
+                        st.dataframe(
+                            tcu_mov_rows_conecta_sorted,
+                            use_container_width=True,
+                            hide_index=True,
+                            column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")},
+                        )
+                    else:
+                        status("Nenhuma movimentação do Conecta TCU importada ainda.", "warn")
 
 elif module == "Cadastro":
     st.markdown(
@@ -4098,7 +4151,7 @@ elif module == "Cadastro":
         unsafe_allow_html=True,
     )
 
-    CADASTRO_SISTEMAS = ["DJe", "SEI", "TCU"]
+    CADASTRO_SISTEMAS = [s for s in ["DJe", "SEI", "TCU"] if conector_ativo(s)]
 
     def _on_cadastro_sistema_change() -> None:
         st.session_state.cadastro_sistema = st.session_state.cadastro_sistema_select
@@ -4115,7 +4168,7 @@ elif module == "Cadastro":
         on_change=_on_cadastro_sistema_change,
         label_visibility="collapsed",
     )
-    cadastro_sistema = st.session_state.cadastro_sistema
+    cadastro_sistema = current_cadastro_sistema
 
     if cadastro_sistema == "DJe":
         cad_tab_cnpj, cad_tab_cnj = st.tabs(["CNPJ", "Processos"])
@@ -4699,6 +4752,14 @@ elif module == "Tutorial":
         '</div></div>',
         unsafe_allow_html=True,
     )
+
+    _conectores_inativos = [p for p in PLATAFORMAS if not conector_ativo(p)]
+    if _conectores_inativos:
+        status(
+            "Nesta versão estão desativados os conectores: " + ", ".join(_conectores_inativos)
+            + ". O tutorial abaixo descreve todos os modelos de consulta previstos.",
+            "neutral",
+        )
 
     st.markdown('<div class="eyebrow">RESUMO POR PLATAFORMA</div>', unsafe_allow_html=True)
     st.dataframe(

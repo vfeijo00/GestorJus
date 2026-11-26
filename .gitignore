@@ -1,3 +1,8 @@
 datajud_api_key.txt
 *.sqlite3
 __pycache__/
+
+# Segredos locais (nunca versionar)
+.streamlit/secrets.toml
+.env
+db_pass.txt
