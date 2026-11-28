@@ -378,16 +378,23 @@ def _link_google() -> Optional[str]:
     return url
 
 
+def _no_streamlit_cloud() -> bool:
+    host = urlsplit(st.context.url or "").hostname or ""
+    return host.endswith(".streamlit.app")
+
+
 def _botao_google() -> None:
     url = _link_google() if autenticacao.configurado() else None
     if not url:
         st.button("Continuar com Google", key="acesso_google", disabled=True, width="stretch",
                   help="O login com Google não está disponível no momento.")
         return
-    # Link comum (e não st.link_button, que abre outra aba) com target="_top": o Google não
-    # aceita login dentro do iframe em que o Streamlit Cloud mostra o app.
+    # O Google não aceita login dentro de iframe. Localmente o link troca a própria página
+    # (target="_top"). No Streamlit Cloud o app roda num iframe que bloqueia essa troca sem
+    # avisar, mas permite abrir outra aba: lá o login segue numa aba nova.
+    alvo = "_blank" if _no_streamlit_cloud() else "_top"
     st.markdown(
-        f'<a class="acesso-google" href="{html.escape(url)}" target="_top" rel="noopener">'
+        f'<a class="acesso-google" href="{html.escape(url)}" target="{alvo}" rel="noopener">'
         f"{_LOGO_GOOGLE}<span>Continuar com Google</span></a>",
         unsafe_allow_html=True,
     )
