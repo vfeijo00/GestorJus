@@ -57,7 +57,7 @@ AREAS_ATUACAO = (
     "Tributário",
 )
 
-# Sistemas que o escritório usa no dia a dia. Os que o GestorJus acompanha aparecem primeiro
+# Sistemas que o escritório usa no dia a dia. Os que o gestorjus acompanha aparecem primeiro
 # na lista de primeiros passos da Home.
 SISTEMAS = {
     "pje": "PJe",
@@ -68,7 +68,7 @@ SISTEMAS = {
     "tcu": "Conecta TCU",
     "det": "DET",
 }
-# Sistema escolhido -> conector do GestorJus que cuida dele.
+# Sistema escolhido -> conector do gestorjus que cuida dele.
 CONECTOR_DO_SISTEMA = {"sei": "SEI", "tcu": "TCU", "det": "DET", "pje": "DJe", "eproc": "DJe",
                        "esaj": "DJe", "projudi": "DJe"}
 

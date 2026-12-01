@@ -6,7 +6,6 @@ import functools
 import html
 import json
 import logging
-import mimetypes
 import os
 import re
 import sys
@@ -78,6 +77,7 @@ import db  # noqa: E402
 import persistencia  # noqa: E402
 import onboarding  # noqa: E402
 import telas_acesso  # noqa: E402
+import identidade  # noqa: E402
 
 logger = logging.getLogger(__name__)
 
@@ -115,32 +115,22 @@ def fragmento(func: Callable) -> Callable:
     return st.fragment(_com_salvamento(func))
 
 
-@st.cache_data
-def _load_logo_data_uri(filename: str, _mtime: float) -> str:
-    content_type = mimetypes.guess_type(filename)[0] or "image/png"
-    encoded = base64.b64encode((CODE_DIR / filename).read_bytes()).decode("ascii")
-    return f"data:{content_type};base64,{encoded}"
-
-
-def load_logo_data_uri(filename: str) -> str:
-    return _load_logo_data_uri(filename, (CODE_DIR / filename).stat().st_mtime)
-
-
-st.set_page_config(page_title="GestorJus", page_icon="GJ", layout="wide", initial_sidebar_state="expanded")
+st.set_page_config(page_title="gestorjus", page_icon=identidade.simbolo_uri(), layout="wide",
+                   initial_sidebar_state="expanded")
 
 st.markdown(
     """
     <style>
-    @import url('https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&display=swap');
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,200;0,6..72,300;0,6..72,400;0,6..72,500;1,6..72,300;1,6..72,400;1,6..72,500&display=swap');
     :root {
         --ink:#17232b; --muted:#6f7c80; --faint:#9aa6a1; --line:#e1e6e0; --line-strong:#cdd6cf;
-        --paper:#f6f7f3; --surface:#ffffff; --teal:#147d72; --teal-dark:#0e5c54; --mint:#e5f2ec;
+        --paper:#F3EEE5; --surface:#ffffff; --teal:#147d72; --teal-dark:#0e5c54; --mint:#e5f2ec;
         --yellow:#efc96f; --coral:#e98770; --navy:#17262e; --navy-soft:#22343d;
         --shadow-sm: 0 1px 2px rgba(23,35,43,.05);
         --shadow-md: 0 6px 18px -8px rgba(23,35,43,.16);
         --radius: 10px;
     }
-    html, body, [class*="css"] { font-family: Manrope, sans-serif; }
+    html, body, [class*="css"] { font-family: Inter, sans-serif; }
     .stApp { background:var(--paper); color:var(--ink); }
     #MainMenu, footer { visibility:hidden; }
     [data-testid="stHeader"] { background:transparent; height:0; min-height:0; overflow:visible; }
@@ -206,8 +196,8 @@ st.markdown(
     }
 
     /* Brand */
-    .brand-title { color:var(--sidebar-title); font:800 16px Manrope; line-height:1.15; letter-spacing:-.2px; margin-top:2px; }
-    .brand-subtitle { color:var(--sidebar-subtitle); font:10px 'DM Mono'; letter-spacing:1.2px; text-transform:uppercase; }
+    .brand-title { color:var(--sidebar-title); font:600 16px Inter; line-height:1.15; letter-spacing:-.2px; margin-top:2px; }
+    .brand-subtitle { color:var(--sidebar-subtitle); font:10px Inter; letter-spacing:1.2px; text-transform:uppercase; }
     div[class*="st-key-sidebar_brand"] { margin:.2rem 0 0 .1rem; }
     div[class*="st-key-sidebar_brand"] [data-testid="stHorizontalBlock"] { align-items:center; min-height:56px; height:auto !important; }
     div[class*="st-key-sidebar_brand"] [data-testid="stColumn"],
@@ -251,12 +241,12 @@ st.markdown(
         opacity:0; animation:alertItemFadeIn .3s ease forwards;
     }
     .alert-section-title {
-        color:var(--faint); font:700 10px 'DM Mono'; letter-spacing:1px; text-transform:uppercase;
+        color:var(--faint); font:500 10px Inter; letter-spacing:1px; text-transform:uppercase;
         padding:.6rem 1.1rem .3rem;
     }
     .alert-item {
         display:flex; align-items:baseline; gap:.55rem; padding:.4rem 1.1rem .4rem 1.5rem;
-        color:var(--ink); font:13.5px/1.5 Manrope; position:relative;
+        color:var(--ink); font:13.5px/1.5 Inter; position:relative;
     }
     .alert-item::before {
         content:""; position:absolute; left:1.15rem; top:.75rem; width:7px; height:7px;
@@ -303,20 +293,20 @@ st.markdown(
     div[class*="st-key-profile_id_card"] .id-card-photo {
         width:52px; height:52px; min-width:52px; border-radius:0;
         background:linear-gradient(135deg,var(--yellow),#e0a94a); color:var(--navy) !important;
-        display:flex; align-items:center; justify-content:center; font:800 17px Manrope;
+        display:flex; align-items:center; justify-content:center; font:600 17px Inter;
     }
     div[class*="st-key-profile_id_card"] img.id-card-photo { background:var(--surface); object-fit:cover; }
     div[class*="st-key-profile_id_card"] .id-card-info { min-width:0; flex:1; }
     div[class*="st-key-profile_id_card"] .id-card-username {
-        color:var(--ink) !important; font:800 15px Manrope; line-height:1.2;
+        color:var(--ink) !important; font:600 15px Inter; line-height:1.2;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     }
     div[class*="st-key-profile_id_card"] .id-card-office {
-        color:var(--teal-dark) !important; font:700 11px Manrope; margin:.08rem 0 .3rem;
+        color:var(--teal-dark) !important; font:500 11px Inter; margin:.08rem 0 .3rem;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     }
     div[class*="st-key-profile_id_card"] .id-card-contact {
-        color:var(--faint) !important; font:9.5px 'DM Mono'; line-height:1.5;
+        color:var(--faint) !important; font:9.5px Inter; line-height:1.5;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
     }
     div[class*="st-key-profile_id_card"] [data-testid="stElementContainer"]:has([data-testid="stButton"]) {
@@ -342,25 +332,29 @@ st.markdown(
     }
 
     /* Primeiros passos (Home) */
-    .block-container:has(.st-key-primeiros_passos) .welcome-screen { min-height:0; margin-top:3.5rem; }
+    .block-container:has(.st-key-primeiros_passos) .welcome-screen,
+    .block-container:has(.st-key-pp_reexibir) .welcome-screen { min-height:0; margin-top:3.5rem; }
     .st-key-primeiros_passos { max-width:640px; margin:1.6rem 0 0; padding:1.2rem 1.3rem 1rem; background:var(--surface);
-        border:1px solid rgba(205,214,207,.55); border-radius:18px;
+        border:1px solid var(--line); border-radius:18px;
         box-shadow:0 1px 2px rgba(23,35,43,.04), 0 18px 40px -28px rgba(23,35,43,.28); animation:pp-subir .45s ease both; }
     .st-key-pp_topo { justify-content:space-between; }
-    .pp-contagem { font:800 17px Manrope; color:var(--ink); margin-top:.2rem; }
-    .pp-barra { height:6px; border-radius:99px; background:#eef1ec; overflow:hidden; margin:.1rem 0 .6rem; }
-    .pp-barra > div { height:100%; border-radius:99px; background:linear-gradient(90deg, var(--teal), #35b3a2);
+    .st-key-pp_reexibir { margin-top:1.4rem; }
+    .st-key-pp_reexibir button p { color:var(--muted) !important; }
+    .st-key-pp_reexibir button:hover p { color:var(--teal-dark) !important; }
+    .pp-contagem { font:600 17px Inter; color:var(--ink); margin-top:.2rem; }
+    .pp-barra { height:6px; border-radius:99px; background:#EDE7DC; overflow:hidden; margin:.1rem 0 .6rem; }
+    .pp-barra > div { height:100%; border-radius:99px; background:linear-gradient(90deg, var(--teal), var(--teal));
         transition:width .5s cubic-bezier(.2,.8,.2,1); }
     [class*="st-key-pp_item_"] { justify-content:space-between; padding:.55rem .65rem; border-radius:12px;
         transition:background .15s ease; }
-    [class*="st-key-pp_item_"]:hover { background:#f6f7f3; }
+    [class*="st-key-pp_item_"]:hover { background:#F3EEE5; }
     .pp-item { display:flex; align-items:center; gap:.75rem; }
     .pp-bolinha { width:26px; height:26px; border-radius:50%; flex:none; display:grid; place-items:center;
-        background:#eef1ec; color:var(--muted); font:700 12px Manrope; }
+        background:#EDE7DC; color:var(--muted); font:500 12px Inter; }
     .pp-item.atual .pp-bolinha { background:var(--teal); color:#fff; box-shadow:0 0 0 4px var(--mint); }
     .pp-item.feito .pp-bolinha { background:var(--mint); color:var(--teal-dark); }
-    .pp-titulo { font:700 14px Manrope; color:var(--ink); }
-    .pp-texto { font:12.5px/1.45 Manrope; color:var(--muted); }
+    .pp-titulo { font:500 14px Inter; color:var(--ink); }
+    .pp-texto { font:12.5px/1.45 Inter; color:var(--muted); }
     .pp-item.feito .pp-titulo { color:var(--faint); text-decoration:line-through; text-decoration-color:var(--line-strong); }
     .pp-item.feito .pp-texto { display:none; }
     [class*="st-key-pp_item_"] button { white-space:nowrap; }
@@ -375,19 +369,19 @@ st.markdown(
     /* Equipe (diálogo) */
     [class*="st-key-equipe_membro_"], [class*="st-key-equipe_convite_"] { justify-content:space-between;
         padding:.55rem .75rem; border:1px solid var(--line); border-radius:12px; margin-bottom:.35rem; }
-    .equipe-linha { font:13.5px Manrope; color:var(--ink); }
+    .equipe-linha { font:13.5px Inter; color:var(--ink); }
     .equipe-linha div { color:var(--muted); font-size:12px; }
-    .equipe-selo { margin-left:.45rem; font:600 10px 'DM Mono'; letter-spacing:.6px; text-transform:uppercase;
+    .equipe-selo { margin-left:.45rem; font:600 10px Inter; letter-spacing:.6px; text-transform:uppercase;
         color:var(--teal-dark); background:var(--mint); border-radius:99px; padding:.1rem .5rem; }
 
     /* Typography helpers */
-    .eyebrow { color:var(--teal); font:600 10.5px 'DM Mono'; letter-spacing:1.2px; text-transform:uppercase; }
+    .eyebrow { color:var(--teal); font:600 10.5px Inter; letter-spacing:1.2px; text-transform:uppercase; }
 
     /* Hero */
     .hero { display:flex; justify-content:space-between; gap:2.5rem; align-items:flex-start; margin:.4rem 0 2.2rem; }
-    .hero h1 { color:var(--ink); font:800 clamp(30px,3.6vw,46px) Manrope; letter-spacing:-1.6px; line-height:1.08; margin:.5rem 0 .7rem; }
-    .lede { color:var(--muted); font:15px/1.65 Manrope; max-width:640px; }
-    .source-list { color:var(--muted); font:13px Manrope; margin-top:.9rem; display:flex; align-items:center; gap:.6rem; }
+    .hero h1 { color:var(--ink); font:600 clamp(30px,3.6vw,46px) Inter; letter-spacing:-1.6px; line-height:1.08; margin:.5rem 0 .7rem; }
+    .lede { color:var(--muted); font:15px/1.65 Inter; max-width:640px; }
+    .source-list { color:var(--muted); font:13px Inter; margin-top:.9rem; display:flex; align-items:center; gap:.6rem; }
     .source-list .eyebrow { color:var(--faint); }
 
     /* Welcome screen (no source selected) */
@@ -396,7 +390,7 @@ st.markdown(
         min-height:calc(100vh - 8rem); display:flex; flex-direction:column; justify-content:center; align-items:flex-start;
     }
     .welcome-screen h1 {
-        color:var(--ink); font:800 clamp(30px,3.6vw,46px) Manrope; letter-spacing:-1.6px; line-height:1.08; margin:0 0 .8rem;
+        color:var(--ink); font:600 clamp(30px,3.6vw,46px) Inter; letter-spacing:-1.6px; line-height:1.08; margin:0 0 .8rem;
         opacity:0; animation:welcomeFadeIn 1s ease .3s forwards;
     }
     .welcome-screen .lede {
@@ -407,31 +401,31 @@ st.markdown(
     /* Metric cards */
     .metric-card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:1.1rem 1.25rem; min-height:104px; box-shadow:var(--shadow-sm); transition:box-shadow .15s ease, transform .15s ease; }
     .metric-card:hover { box-shadow:var(--shadow-md); transform:translateY(-1px); }
-    .metric-card.green { background:var(--mint); border-color:#c9e5d7; }
-    .metric-label { color:var(--faint); font:600 9.5px 'DM Mono'; letter-spacing:1px; }
-    .metric-value { color:var(--ink); font:800 28px Manrope; margin:.5rem 0 0; letter-spacing:-.6px; }
-    .metric-hint { color:var(--muted); font:11.5px Manrope; margin-top:.15rem; }
+    .metric-card.green { background:var(--mint); border-color:#D9DEC6; }
+    .metric-label { color:var(--faint); font:600 9.5px Inter; letter-spacing:1px; }
+    .metric-value { color:var(--ink); font:600 28px Inter; margin:.5rem 0 0; letter-spacing:-.6px; }
+    .metric-hint { color:var(--muted); font:11.5px Inter; margin-top:.15rem; }
 
     /* Panels */
     .panel { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:1.5rem 1.65rem; margin-top:1.2rem; box-shadow:var(--shadow-sm); }
-    .panel-title { color:var(--ink); font:700 19px Manrope; letter-spacing:-.3px; margin:.4rem 0 1.1rem; }
+    .panel-title { color:var(--ink); font:500 19px Inter; letter-spacing:-.3px; margin:.4rem 0 1.1rem; }
 
     /* Flat table (background matches page, only horizontal lines) */
     .flat-table { width:100%; border-collapse:collapse; background:transparent; margin-top:0; }
     .flat-table th {
-        text-align:left; color:var(--faint) !important; font:600 10px 'DM Mono'; letter-spacing:1px; text-transform:uppercase;
+        text-align:left; color:var(--faint) !important; font:600 10px Inter; letter-spacing:1px; text-transform:uppercase;
         padding:.55rem .5rem; border-bottom:1px solid var(--line-strong);
     }
     .flat-table td {
-        text-align:left; color:var(--ink) !important; font:14px Manrope; padding:.7rem .5rem; border-bottom:1px solid var(--line);
+        text-align:left; color:var(--ink) !important; font:14px Inter; padding:.7rem .5rem; border-bottom:1px solid var(--line);
     }
     .flat-table tr:last-child td { border-bottom:none; }
 
     /* Row-based table with an action button per row (Painel Geral / Cadastro) */
     .painel-row-th {
-        color:var(--faint) !important; font:600 10px 'DM Mono'; letter-spacing:1px; text-transform:uppercase; padding:.3rem 0;
+        color:var(--faint) !important; font:600 10px Inter; letter-spacing:1px; text-transform:uppercase; padding:.3rem 0;
     }
-    .painel-row-td { color:var(--ink) !important; font:14px Manrope; padding:.4rem 0; }
+    .painel-row-td { color:var(--ink) !important; font:14px Inter; padding:.4rem 0; }
     [data-testid="stHorizontalBlock"]:has(.painel-row-td) { border-bottom:1px solid var(--line); align-items:center; min-height:2.4rem !important; }
     [data-testid="stHorizontalBlock"]:has(.painel-row-th) { border-bottom:1px solid var(--line-strong); align-items:center; min-height:1.7rem !important; }
     [data-testid="stVerticalBlock"]:has(> [data-testid="stHorizontalBlock"] .painel-row-th),
@@ -484,7 +478,7 @@ st.markdown(
         border-radius:6px; border:none; background:var(--paper); box-shadow:none;
     }
     div[class*="st-key-toolbar_"] button:hover { background:var(--mint); }
-    div[class*="st-key-toolbar_"] button p { margin:0 !important; font:16px Manrope !important; }
+    div[class*="st-key-toolbar_"] button p { margin:0 !important; font:16px Inter !important; }
     div[class*="st-key-toolbar_"] button span[data-testid="stIconMaterial"] { color:var(--ink) !important; font-size:18px !important; }
 
     /* Período preset buttons (Hoje / Ontem / 1M / 3M / 6M / 1A / Todos): small pills */
@@ -496,13 +490,13 @@ st.markdown(
 
 
     /* Status chips */
-    .status-ok, .status-warn, .status-neutral { border-radius:8px; padding:.8rem 1.05rem; font:500 12.5px/1.5 Manrope; margin:.3rem 0; }
-    .status-ok { color:var(--teal-dark); background:var(--mint); border:1px solid #c9e5d7; }
+    .status-ok, .status-warn, .status-neutral { border-radius:8px; padding:.8rem 1.05rem; font:500 12.5px/1.5 Inter; margin:.3rem 0; }
+    .status-ok { color:var(--teal-dark); background:var(--mint); border:1px solid #D9DEC6; }
     .status-warn { color:#8a6d1f; background:#fdf6e3; border:1px solid #f1e0ad; border-left:3px solid var(--yellow); }
-    .status-neutral { color:var(--muted); background:#f1f3ef; border:1px solid var(--line); }
-    .status-info { border-radius:8px; padding:.8rem 1.05rem; font:500 12.5px/1.6 Manrope; margin:.3rem 0; color:#1d4e6b; background:#eaf3fa; border:1px solid #c9dced; border-left:3px solid #3f8fcf; }
+    .status-neutral { color:var(--muted); background:#EFE9DE; border:1px solid var(--line); }
+    .status-info { border-radius:8px; padding:.8rem 1.05rem; font:500 12.5px/1.6 Inter; margin:.3rem 0; color:#1d4e6b; background:#eaf3fa; border:1px solid #c9dced; border-left:3px solid #3f8fcf; }
     .status-info strong { font-weight:700; }
-    .process-code { color:var(--teal-dark); font:500 12px 'DM Mono'; background:var(--mint); border-radius:6px; padding:.45rem .7rem; margin:.3rem 0; }
+    .process-code { color:var(--teal-dark); font:500 12px Inter; background:var(--mint); border-radius:6px; padding:.45rem .7rem; margin:.3rem 0; }
 
     /* Streamlit widget polish */
     .stButton > button, .stFormSubmitButton > button, .stLinkButton > a { border-radius:8px; font-weight:700; letter-spacing:-.1px; transition:transform .1s ease, box-shadow .15s ease; }
@@ -519,7 +513,7 @@ st.markdown(
     .stLinkButton > a[disabled], .stLinkButton > a[aria-disabled="true"] {
         background:var(--btn-primary); border-color:var(--btn-primary); color:var(--on-btn-primary) !important; opacity:.5; pointer-events:none;
     }
-    div[data-testid="stForm"] { border:1px dashed var(--line-strong); border-radius:8px; padding:1.1rem 1.1rem .3rem; background:#fbfcfa; }
+    div[data-testid="stForm"] { border:1px dashed var(--line-strong); border-radius:8px; padding:1.1rem 1.1rem .3rem; background:var(--surface); }
     .stTextInput input, .stSelectbox [data-baseweb="select"] { border-radius:7px !important; }
     .stTextInput input:focus { border-color:var(--teal) !important; box-shadow:0 0 0 1px var(--teal) !important; }
 
@@ -541,33 +535,107 @@ st.markdown(
     div[data-testid="stExpander"] { border:1px solid var(--line); border-radius:8px; background:var(--surface); }
     div[data-testid="stDataFrame"] { border:1px solid var(--line); border-radius:8px; overflow:hidden; }
 
-    h2,h3,p { font-family:Manrope,sans-serif; }
+    h2,h3,p { font-family:Inter,sans-serif; }
     @media (max-width:900px) { .block-container { padding:1.5rem 1.5rem 3rem; } .hero { display:block; } }
+
+    /* ================= identidade gestorjus (veja DESIGN.md) =================
+       Vem por último para valer sobre as regras acima: Inter no texto, Newsreader nos títulos,
+       cantos retos, linhas finas no lugar de sombras e botões retangulares em caixa alta. */
+    :root { --gj-serifa:'Newsreader', Georgia, serif; --gj-sans:'Inter', 'Helvetica Neue', Arial, sans-serif;
+        --radius:2px; --shadow-sm:none; --shadow-md:0 14px 34px -22px rgba(47,52,47,.4); }
+    html, body, [class*="css"], .stApp, button, input, textarea, select, h2, h3, p { font-family:var(--gj-sans); }
+    [data-testid="stHeading"] h1, [data-testid="stHeading"] h2, [data-testid="stHeading"] h3 {
+        font-family:var(--gj-serifa) !important; font-weight:400 !important; letter-spacing:-.01em; }
+
+    /* Marca na barra lateral: o símbolo e "gestorjus" na Newsreader */
+    .brand { display:flex; align-items:center; gap:.8rem; padding:.4rem 0 .3rem .2rem; }
+    .brand-logo-icon { width:auto; height:42px; min-width:0; }
+    .brand-title { font:400 28px/1 var(--gj-serifa); letter-spacing:-.025em; margin:0; }
+    .brand-subtitle { font:italic 400 14px/1.3 var(--gj-serifa); letter-spacing:0; text-transform:none; margin-top:.25rem; }
+
+    /* Barra lateral: itens em caixa alta pequena, como o menu do site */
+    [data-testid="stSidebar"] .stButton > button { border-radius:0 !important; padding:9px 14px; }
+    [data-testid="stSidebar"] .stButton > button p { font:400 12.5px/1.2 var(--gj-sans) !important; letter-spacing:.07em;
+        text-transform:uppercase; }
+    [data-testid="stSidebar"] .stCaption, [data-testid="stSidebar"] small { font-family:var(--gj-sans); letter-spacing:.04em; }
+
+    /* Rótulos */
+    .eyebrow { font:400 11px/1.4 var(--gj-sans); letter-spacing:.08em; color:var(--teal); }
+    .rotulo-pagina { font:italic 500 19px/1.2 var(--gj-serifa); color:var(--teal); margin-bottom:.1rem; }
+    .metric-label, .flat-table th, .painel-row-th, .alert-section-title { font-weight:400 !important; letter-spacing:.08em; }
+
+    /* Títulos em serifa fina, como no site */
+    .hero h1, .welcome-screen h1 { font:200 clamp(36px,4.2vw,60px)/1.05 var(--gj-serifa); letter-spacing:-.015em;
+        font-variation-settings:'opsz' 72; color:var(--ink); }
+    .lede { font:300 17px/1.5 var(--gj-sans); color:var(--muted); }
+    .panel-title { font:300 26px/1.15 var(--gj-serifa); letter-spacing:-.01em; }
+    .metric-value { font:300 36px/1.05 var(--gj-serifa); letter-spacing:-.01em; }
+    .metric-hint { font:300 12px/1.4 var(--gj-sans); }
+    .pp-contagem { font:300 22px var(--gj-serifa); }
+
+    /* Superfícies: sem sombra, cantos retos, linhas finas */
+    .metric-card, .panel, div[data-testid="stExpander"], div[data-testid="stDataFrame"], div[data-testid="stForm"],
+    .status-ok, .status-warn, .status-neutral, .status-info, .process-code, .st-key-primeiros_passos,
+    [class*="st-key-pp_item_"], [class*="st-key-equipe_membro_"], [class*="st-key-equipe_convite_"] {
+        border-radius:2px !important; box-shadow:none !important; }
+    .metric-card:hover { box-shadow:none; transform:none; border-color:var(--line-strong); }
+    .metric-card.green { border-color:#D9DEC6; }
+    div[data-testid="stForm"] { border:1px solid var(--line); background:var(--surface); }
+    .pp-barra, .pp-barra > div, .equipe-selo { border-radius:0 !important; }
+    .pp-barra > div { background:var(--teal); }
+    .status-info { color:#3E4A3F; background:#E6EAE3; border-color:#CFD6CB; border-left-color:#7D8A7A; }
+    div[class*="st-key-profile_id_card"] .id-card, div[class*="st-key-profile_id_card"]:hover .id-card {
+        box-shadow:none; transform:none; }
+    div[class*="st-key-profile_id_card"] .id-card-photo { background:var(--teal); color:var(--paper) !important;
+        font:400 22px var(--gj-serifa); }
+    div[class*="st-key-profile_id_card"] .id-card-username { font:500 15px var(--gj-sans); }
+    div[class*="st-key-profile_id_card"] .id-card-office { font:italic 400 14px var(--gj-serifa); }
+
+    /* Botões: retângulo, caixa alta pequena (como no site) */
+    .stButton > button, .stFormSubmitButton > button, .stLinkButton > a, .stDownloadButton > button {
+        border-radius:0 !important; box-shadow:none !important; }
+    .stButton > button p, .stFormSubmitButton > button p, .stLinkButton > a p, .stDownloadButton > button p {
+        font:400 12.5px/1.2 var(--gj-sans) !important; letter-spacing:.07em; text-transform:uppercase; }
+    .stButton > button:hover, .stFormSubmitButton > button:hover, .stLinkButton > a:hover { transform:none !important; }
+    .stButton > button[kind="tertiary"] p { font-size:14px !important; letter-spacing:0; text-transform:none; }
+
+    /* Abas: só um traço embaixo da selecionada */
+    .stTabs [data-baseweb="tab"] { border-radius:0; background:transparent; }
+    .stTabs [data-baseweb="tab"] p { font:400 12.5px var(--gj-sans); letter-spacing:.07em; text-transform:uppercase; }
+    .stTabs [aria-selected="true"] { background:transparent; color:var(--ink) !important; }
+
+    /* Campos e janelas */
+    .stTextInput input, .stSelectbox [data-baseweb="select"], .stTextArea textarea, .stNumberInput input,
+    .stDateInput input, [data-baseweb="input"], [data-baseweb="textarea"] { border-radius:0 !important; }
+    [role="dialog"] { border-radius:2px !important; }
+    [role="dialog"] h2, [role="dialog"] h2 p { font-family:var(--gj-serifa) !important; font-weight:300 !important;
+        font-size:30px !important; line-height:1.1 !important; letter-spacing:-.01em; }
     </style>
     """,
     unsafe_allow_html=True,
 )
 
 
-PALETA_PADRAO = "Grafite"
+PALETA_PADRAO = "gestorjus"
 COLOR_PALETTES = {
-    "Grafite": {
-        "ink": "#000000", "muted": "#4a4a4a", "faint": "#8a8a8a",
-        "line": "#e2e2e2", "line-strong": "#cccccc",
-        "paper": "#f7f7f5", "surface": "#ffffff",
-        "teal": "#3D9B9A", "teal-dark": "#143A3B", "mint": "#e3f1f0",
-        "yellow": "#D59B1D", "coral": "#e98770",
-        "navy": "#143A3B", "navy-soft": "#1c4d4e",
-        "btn-primary": "#3D9B9A", "btn-primary-dark": "#143A3B", "on-btn-primary": "#ffffff",
-        "sidebar-bg-start": "#143A3B", "sidebar-bg-end": "#1c4d4e",
-        "sidebar-text": "#d9e9df", "sidebar-text-muted": "#7f9990",
-        "sidebar-title": "#ffffff", "sidebar-subtitle": "#8fac9f",
-        "sidebar-border": "rgba(255,255,255,.14)", "sidebar-border-strong": "rgba(255,255,255,.22)",
-        "sidebar-hover": "rgba(255,255,255,.07)", "sidebar-divider": "rgba(255,255,255,.12)",
-        "sidebar-btn-bg": "transparent", "sidebar-btn-hover-bg": "rgba(255,255,255,.07)",
-        "sidebar-btn-border": "rgba(255,255,255,.14)", "sidebar-btn-text": "#d9e9df",
-        "sidebar-btn-selected-bg": "#0c2323", "sidebar-btn-selected-text": "#ffffff",
-        "app-logo": "logo_white.png",
+    # A identidade do site (DESIGN.md): papel claro, barra lateral sálvia, chumbo e verde-oliva.
+    # Substitui a antiga "Grafite": quem tinha ela salva passa para esta (paleta que deixou de existir).
+    "gestorjus": {
+        "ink": "#2F342F", "muted": "#5F665D", "faint": "#8E968B",
+        "line": "#E4DED3", "line-strong": "#D3CCBF",
+        "paper": "#F7F2EA", "surface": "#FCFAF5",
+        "teal": "#5E6B43", "teal-dark": "#46512F", "mint": "#ECEEDF",
+        "yellow": "#C99A2E", "coral": "#C26B55",
+        "navy": "#2F342F", "navy-soft": "#3B423B",
+        "btn-primary": "#5E6B43", "btn-primary-dark": "#46512F", "on-btn-primary": "#F7F2EA",
+        "sidebar-bg-start": "#D3D8D1", "sidebar-bg-end": "#CDD3CB",
+        "sidebar-text": "#2F342F", "sidebar-text-muted": "rgba(47,52,47,.62)",
+        "sidebar-title": "#2F342F", "sidebar-subtitle": "rgba(47,52,47,.66)",
+        "sidebar-border": "rgba(47,52,47,.14)", "sidebar-border-strong": "rgba(47,52,47,.24)",
+        "sidebar-hover": "rgba(47,52,47,.06)", "sidebar-divider": "rgba(47,52,47,.16)",
+        "sidebar-btn-bg": "transparent", "sidebar-btn-hover-bg": "rgba(47,52,47,.07)",
+        "sidebar-btn-border": "rgba(47,52,47,.2)", "sidebar-btn-text": "#2F342F",
+        "sidebar-btn-selected-bg": "#2F342F", "sidebar-btn-selected-text": "#F2ECE1",
     },
     "Zero": {
         "ink": "#000000", "muted": "#545b6c", "faint": "#8990a1",
@@ -585,7 +653,6 @@ COLOR_PALETTES = {
         "sidebar-btn-bg": "transparent", "sidebar-btn-hover-bg": "rgba(18,38,74,.06)",
         "sidebar-btn-border": "#12264A", "sidebar-btn-text": "#12264A",
         "sidebar-btn-selected-bg": "#12264A", "sidebar-btn-selected-text": "#ffffff",
-        "app-logo": "logo.png",
     },
 }
 
@@ -2985,7 +3052,7 @@ def show_settings_dialog() -> None:
         with row_action_col:
             is_current = st.session_state.color_palette == palette_name
             if st.button(
-                "Selecionada" if is_current else "Usar",
+                "Em uso" if is_current else "Usar",
                 key=f"apply_palette_{palette_name}",
                 use_container_width=True,
                 disabled=is_current,
@@ -3008,6 +3075,14 @@ def show_settings_dialog() -> None:
         disabled=novo_prazo == st.session_state.alerta_vencimento_dias,
     ):
         st.session_state.alerta_vencimento_dias = novo_prazo
+        st.rerun()
+
+    st.markdown('<div class="eyebrow" style="margin-top:1.2rem;">HOME</div>', unsafe_allow_html=True)
+    ocultos = bool(st.session_state.get("primeiros_passos_ocultos"))
+    mostrar = st.toggle("Mostrar os primeiros passos na Home", value=not ocultos, key="pp_mostrar_config",
+                        help="A lista some sozinha quando todos os passos estiverem feitos.")
+    if mostrar == ocultos:  # mudou
+        st.session_state.primeiros_passos_ocultos = not mostrar
         st.rerun()
 
 
@@ -3218,8 +3293,8 @@ def show_equipe_dialog() -> None:
             st.success(f"{criados} convite(s) criado(s).")
         else:
             st.info("Essas pessoas já estavam convidadas ou já fazem parte do escritório.")
-    st.caption("O GestorJus não manda e-mail: avise a pessoa. Mensagem pronta para copiar:")
-    st.code(f"Oi! Te convidei para o escritório {st.session_state.firm_profile.get('nome') or ''} no GestorJus. "
+    st.caption("O gestorjus não manda e-mail: avise a pessoa. Mensagem pronta para copiar:")
+    st.code(f"Oi! Te convidei para o escritório {st.session_state.firm_profile.get('nome') or ''} no gestorjus. "
             f"Entre em {telas_acesso.endereco_app()} com este e-mail para participar.", language=None, wrap_lines=True)
 
 
@@ -3266,7 +3341,7 @@ def _primeiros_passos(perfil: dict) -> list[dict]:
         tem_processo = bool(st.session_state.get("sei_processes") or st.session_state.get("processes")
                             or st.session_state.get("tcu_processes"))
         passos.append({"chave": "processo", "titulo": f"Cadastrar o primeiro processo do {alvo}",
-                       "texto": "O GestorJus passa a acompanhar as movimentações para você.",
+                       "texto": "O gestorjus passa a acompanhar as movimentações para você.",
                        "feito": tem_processo, "acao": "Cadastro", "sistema": alvo})
     if conector_ativo("DJe"):
         passos.append({"chave": "cnpj", "titulo": "Monitorar um CNPJ no Diário (DJEN)",
@@ -3305,11 +3380,17 @@ def _executar_passo(passo: dict) -> None:
 
 
 def render_primeiros_passos(perfil: dict) -> None:
-    if st.session_state.get("primeiros_passos_ocultos"):
-        return
     passos = _primeiros_passos(perfil)
     feitos = sum(passo["feito"] for passo in passos)
     if feitos == len(passos):
+        return
+    if st.session_state.get("primeiros_passos_ocultos"):
+        # Oculto: fica só um link discreto para trazer de volta (também dá em Configurações).
+        with st.container(key="pp_reexibir"):
+            if st.button(f"Mostrar primeiros passos ({feitos} de {len(passos)} concluídos)", key="pp_mostrar",
+                         type="tertiary", icon=":material/visibility:"):
+                st.session_state.primeiros_passos_ocultos = False
+                st.rerun()
         return
     pendente_atual = next(passo["chave"] for passo in passos if not passo["feito"])
     with st.container(key="primeiros_passos"):
@@ -3399,8 +3480,8 @@ def _padroes_estado(perfil: dict, usuario: dict) -> dict[str, Callable]:
 
 
 def _logo_acesso() -> str:
-    # A tela de acesso tem fundo claro: usa sempre o logo escuro (o branco é para a barra lateral).
-    return load_logo_data_uri("logo.png")
+    # O símbolo da logo em chumbo, o mesmo do site.
+    return identidade.simbolo_uri()
 
 
 def sair_da_conta() -> None:
@@ -3453,17 +3534,12 @@ elif _boas_vindas == "pulado":
 
 with st.sidebar:
     with st.container(key="sidebar_brand"):
-        brand_icon_col, brand_text_col = st.columns([1, 4])
-        with brand_icon_col:
-            _app_logo_file = COLOR_PALETTES[st.session_state.color_palette]["app-logo"]
-            st.markdown(
-                f'<img src="{load_logo_data_uri(_app_logo_file)}" class="brand-logo-icon" />', unsafe_allow_html=True
-            )
-        with brand_text_col:
-            st.markdown(
-                '<div class="brand-title">GestorJus</div><div class="brand-subtitle">central jurídica</div>',
-                unsafe_allow_html=True,
-            )
+        _cor_marca = COLOR_PALETTES[st.session_state.color_palette]["sidebar-title"]
+        st.markdown(
+            f'<div class="brand"><img src="{identidade.simbolo_uri(_cor_marca)}" class="brand-logo-icon" alt="" />'
+            '<div><div class="brand-title">gestorjus</div><div class="brand-subtitle">central jurídica</div></div></div>',
+            unsafe_allow_html=True,
+        )
 
     st.divider()
 
@@ -3553,7 +3629,7 @@ render_alerts_panel()
 
 if module is None:
     usuario_nome = st.session_state.firm_profile.get("usuario", "").strip()
-    welcome_title = f"Bem-vindo ao GestorJus, {html.escape(usuario_nome)}" if usuario_nome else "Bem-vindo ao GestorJus"
+    welcome_title = f"Bem-vindo ao gestorjus, {html.escape(usuario_nome)}" if usuario_nome else "Bem-vindo ao gestorjus"
     st.markdown(
         '<div class="welcome-screen">'
         f'<h1>{welcome_title}</h1>'
@@ -3569,7 +3645,7 @@ if module is None:
     id_card_email = html.escape(profile.get("email") or "e-mail não informado")
 
     id_card_photo_html = (
-        f'<img src="{profile["logo"]}" class="id-card-photo" />' if profile.get("logo") else '<div class="id-card-photo">GJ</div>'
+        f'<img src="{profile["logo"]}" class="id-card-photo" />' if profile.get("logo") else '<div class="id-card-photo">gj</div>'
     )
 
     with st.container(key="home_profile_panel"):
@@ -3598,7 +3674,7 @@ if module is None:
 elif module == "Painel Geral":
     st.markdown(
         '<div class="hero"><div>'
-        f'<div class="eyebrow">GestorJus - {html.escape(st.session_state.firm_profile["nome"])}</div>'
+        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
         '<h1>Painel Geral.</h1>'
         '<div class="lede">Visão consolidada de todos os processos, CNPJs e órgãos monitorados pelo escritório, '
         'reunidos em um único lugar.</div>'
@@ -3909,7 +3985,7 @@ elif module == "Painel Geral":
 elif module == "Monitoramento":
     st.markdown(
         '<div class="hero"><div>'
-        f'<div class="eyebrow">GestorJus - {html.escape(st.session_state.firm_profile["nome"])}</div>'
+        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
         '<h1>Monitoramento.</h1>'
         '<div class="lede">Selecione o órgão/sistema que deseja monitorar. Cada aba explica como a consulta é '
         'feita antes de você iniciá-la.</div>'
@@ -4444,7 +4520,7 @@ elif module == "Monitoramento":
 elif module == "Cadastro":
     st.markdown(
         '<div class="hero"><div>'
-        f'<div class="eyebrow">GestorJus - {html.escape(st.session_state.firm_profile["nome"])}</div>'
+        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
         '<h1>Cadastro.</h1>'
         '<div class="lede">Cadastre processos e CNPJs monitorados de qualquer sistema, tudo em um único lugar.</div>'
         '</div></div>',
@@ -4858,7 +4934,7 @@ elif module == "Cadastro":
 elif module == "Links e E-mails":
     st.markdown(
         '<div class="hero"><div>'
-        f'<div class="eyebrow">GestorJus - {html.escape(st.session_state.firm_profile["nome"])}</div>'
+        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
         '<h1>Links e E-mails.</h1>'
         '<div class="lede">Controle central dos links de acesso, do prazo de validade de cada credencial usada '
         'pelos conectores (SEI, DET e demais órgãos) e do e-mail remetente das solicitações de renovação.</div>'
@@ -4948,7 +5024,7 @@ elif module == "Links e E-mails":
 elif module == "Autenticações":
     st.markdown(
         '<div class="hero"><div>'
-        f'<div class="eyebrow">GestorJus - {html.escape(st.session_state.firm_profile["nome"])}</div>'
+        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
         '<h1>Autenticações.</h1>'
         '<div class="lede">Contas e credenciais que você cadastra e mantém para acessar os sistemas externos.</div>'
         '</div></div>',
@@ -5045,9 +5121,9 @@ elif module == "Autenticações":
 elif module == "Tutorial":
     st.markdown(
         '<div class="hero"><div>'
-        f'<div class="eyebrow">GestorJus - {html.escape(st.session_state.firm_profile["nome"])}</div>'
+        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
         '<h1>Tutorial.</h1>'
-        '<div class="lede">Como o GestorJus consulta cada sistema — os três modelos de consulta usados hoje, '
+        '<div class="lede">Como o gestorjus consulta cada sistema — os três modelos de consulta usados hoje, '
         'e qual órgão/plataforma usa cada um.</div>'
         '</div></div>',
         unsafe_allow_html=True,
@@ -5082,7 +5158,7 @@ elif module == "Tutorial":
 
     with tutorial_tab_api:
         st.markdown(
-            "**O que é:** o GestorJus fala diretamente com um endpoint oficial (HTTP/JSON) do órgão e recebe "
+            "**O que é:** o gestorjus fala diretamente com um endpoint oficial (HTTP/JSON) do órgão e recebe "
             "os dados já estruturados, sob demanda, sem intervenção manual e sem precisar abrir nenhum portal."
         )
         st.markdown(
@@ -5090,7 +5166,7 @@ elif module == "Tutorial":
             "Justiça Eletrônico Nacional, para publicações) e aba TCU (busca pública por número de processo)."
         )
         st.markdown(
-            "**Como funciona no app:** ao clicar em \"Consultar movimentações\", o GestorJus monta a requisição "
+            "**Como funciona no app:** ao clicar em \"Consultar movimentações\", o gestorjus monta a requisição "
             "(número CNJ, período, CNPJ/razão social etc.), envia para o endpoint público correspondente e "
             "transforma o JSON de resposta em uma tabela cronológica. Como são APIs públicas, nenhuma senha do "
             "usuário é pedida ou armazenada para esta consulta."
@@ -5098,7 +5174,7 @@ elif module == "Tutorial":
         status(
             "Limitação observada: o DJEN restringe requisições a endereços IP localizados no Brasil. Em um "
             "ambiente hospedado fora do país — como este protótipo — a consulta automática ao DJEN falha; o "
-            "GestorJus detecta isso e exibe um aviso explicativo com dados ilustrativos no lugar, em vez de um "
+            "gestorjus detecta isso e exibe um aviso explicativo com dados ilustrativos no lugar, em vez de um "
             "erro técnico (veja a aba Monitoramento → DJe). O mesmo código volta a consultar dados reais ao "
             "publicar em um servidor com IP brasileiro.",
             "neutral",
@@ -5106,7 +5182,7 @@ elif module == "Tutorial":
 
     with tutorial_tab_push:
         st.markdown(
-            "**O que é:** em vez do GestorJus ir buscar ativamente, o próprio órgão empurra (\"push\") a "
+            "**O que é:** em vez do gestorjus ir buscar ativamente, o próprio órgão empurra (\"push\") a "
             "notificação de cada nova movimentação para uma caixa de e-mail cadastrada. O app lê essa caixa e "
             "extrai os dados estruturados de cada mensagem."
         )
@@ -5115,9 +5191,9 @@ elif module == "Tutorial":
         )
         st.markdown(
             "**Como funciona no app:** o escritório cadastra, uma única vez e diretamente no site do TCU (login "
-            "gov.br), os processos de interesse apontando para o e-mail conectado ao GestorJus em Autenticações. "
+            "gov.br), os processos de interesse apontando para o e-mail conectado ao gestorjus em Autenticações. "
             "A partir daí, toda nova movimentação chega automaticamente por e-mail. Ao clicar em \"Sincronizar\", "
-            "o GestorJus lê a caixa do Gmail conectado via OAuth, reconhece os e-mails de Acompanhamento "
+            "o gestorjus lê a caixa do Gmail conectado via OAuth, reconhece os e-mails de Acompanhamento "
             "processual e importa data, descrição, relator e interessados de cada movimentação — sem exigir login "
             "no site do TCU a cada consulta."
         )
@@ -5130,16 +5206,16 @@ elif module == "Tutorial":
     with tutorial_tab_assistido:
         st.markdown(
             "**O que é:** para sistemas que não têm API pública, a consulta continua começando de forma manual — "
-            "abrir o portal do próprio órgão — mas o GestorJus reduz o trabalho de duas formas complementares:"
+            "abrir o portal do próprio órgão — mas o gestorjus reduz o trabalho de duas formas complementares:"
         )
         st.markdown(
             "1. **Colagem inteligente:** o usuário seleciona e copia o histórico exibido na tela do portal (por "
-            "exemplo, a aba HISTÓRICO do Conecta TCU) e cola num campo do GestorJus. Um interpretador reconhece o "
+            "exemplo, a aba HISTÓRICO do Conecta TCU) e cola num campo do gestorjus. Um interpretador reconhece o "
             "padrão \"DD/MM/AAAA HH:MM:SS - descrição\" de cada linha e organiza tudo automaticamente numa tabela, "
             "sem digitação manual.\n"
             "2. **Extensão de navegador (planejada):** uma extensão instalada no navegador do usuário capturaria "
             "automaticamente os dados exibidos na página do portal durante a consulta manual (por exemplo, no "
-            "SEI) e os enviaria para o GestorJus — eliminando até a etapa de copiar e colar."
+            "SEI) e os enviaria para o gestorjus — eliminando até a etapa de copiar e colar."
         )
         st.markdown(
             "**Onde é usado hoje:** aba SEI (o app abre o link de acesso externo cadastrado para o processo no "

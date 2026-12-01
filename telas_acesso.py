@@ -1,6 +1,7 @@
-"""Telas exibidas antes do app: entrar (com e-mail e senha ou com Google), criar conta (com
-confirmação por código enviado por e-mail), esqueci minha senha e o onboarding do 1º acesso
-(cadastro do escritório, em etapas que dá para pular)."""
+"""Telas exibidas antes do app. Quem não entrou vê o site público (site_publico.py) e entra
+por uma janela por cima dele: entrar (com e-mail e senha ou com Google), criar conta (com
+confirmação por código enviado por e-mail) e esqueci minha senha. Depois vem o onboarding do
+1º acesso (cadastro do escritório, em etapas que dá para pular)."""
 
 from __future__ import annotations
 
@@ -18,12 +19,15 @@ import streamlit as st
 import autenticacao
 import db
 import onboarding
+import site_publico
 from config import ler_config
 
 logger = logging.getLogger(__name__)
 
 _EMAIL_VALIDO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
-_ETAPA = "_acesso_etapa"  # None (abas Entrar/Criar conta) ou {"tipo": ..., "email": ...}
+_JANELA = "_acesso_janela"  # janela de acesso aberta: "entrar" ou "criar" (ausente = fechada)
+_ETAPA = "_acesso_etapa"  # None (Entrar/Criar conta) ou {"tipo": ..., "email": ...} dentro da janela
+_ERRO_GOOGLE = "_acesso_erro_google"  # erro na volta do Google, mostrado na janela de acesso
 _NAO_CONFIRMADO = "_acesso_email_nao_confirmado"
 _ULTIMO_ENVIO = "_acesso_ultimo_envio"  # {"email": ..., "liberado_em": timestamp}
 _AVISO = "_acesso_aviso"  # mensagem de sucesso mostrada uma vez, depois de um rerun
@@ -113,33 +117,65 @@ def _estilo() -> None:
         section[data-testid="stSidebar"], div[data-testid="stSidebarCollapsedControl"],
         button[data-testid="stExpandSidebarButton"] { display:none !important; }
         .acesso-marca { text-align:center; margin:3.2rem 0 1.6rem; }
-        .acesso-marca img { width:58px; height:58px; border-radius:14px; }
-        .acesso-marca h1 { font:800 30px Manrope; color:var(--ink); letter-spacing:-.4px; margin:.7rem 0 .25rem; }
+        .acesso-marca img { height:64px; width:auto; }
+        .acesso-marca h1 { font:400 44px/1 'Newsreader', Georgia, serif; color:var(--ink); letter-spacing:-.025em;
+            margin:.9rem 0 .5rem; padding:0; }
         .acesso-marca .lede { margin:0 auto; text-align:center; }
-        .acesso-etapa h3 { font:800 19px Manrope; color:var(--ink); margin:0 0 .3rem; }
-        .acesso-etapa p { color:var(--muted); font:14px/1.6 Manrope; margin:0 0 .9rem; }
+        .acesso-etapa h3 { font:300 26px/1.15 'Newsreader', Georgia, serif; color:var(--ink); letter-spacing:-.01em;
+            margin:0 0 .4rem; padding:0; }
+        .acesso-etapa p { color:var(--muted); font:14px/1.6 Inter; margin:0 0 .9rem; }
         .acesso-divisor { display:flex; align-items:center; gap:.75rem; color:var(--faint);
-            font:600 10.5px 'DM Mono'; letter-spacing:1.2px; text-transform:uppercase; margin:1.1rem 0 .8rem; }
+            font:600 10.5px Inter; letter-spacing:1.2px; text-transform:uppercase; margin:1.1rem 0 .8rem; }
         .acesso-divisor::before, .acesso-divisor::after { content:""; flex:1; height:1px; background:var(--line); }
-        .acesso-contador { color:var(--muted); font:12.5px Manrope; text-align:center; margin-top:-.4rem; }
+        .acesso-contador { color:var(--muted); font:12.5px Inter; text-align:center; margin-top:-.4rem; }
         .acesso-contador b { color:var(--ink); font-variant-numeric:tabular-nums; }
         a.acesso-google { display:flex; align-items:center; justify-content:center; gap:.65rem;
             min-height:2.5rem; padding:.45rem .9rem; border-radius:.5rem; box-sizing:border-box;
             background:var(--surface); border:1px solid var(--line-strong); color:var(--ink) !important;
-            font:600 14px Manrope; text-decoration:none !important; transition:border-color .15s, box-shadow .15s; }
+            font:600 14px Inter; text-decoration:none !important; transition:border-color .15s, box-shadow .15s; }
         a.acesso-google:hover { border-color:var(--teal); box-shadow:var(--shadow-sm); }
         a.acesso-google:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
         a.acesso-google svg { flex:none; }
 
-        /* Cartões das telas de acesso: sem borda tracejada, cantos arredondados e sombra suave. */
-        div[data-testid="stForm"] { border:1px solid rgba(205,214,207,.55) !important; border-radius:16px !important;
-            background:var(--surface) !important; padding:1.3rem 1.3rem .5rem !important;
-            box-shadow:0 1px 2px rgba(23,35,43,.04), 0 18px 40px -28px rgba(23,35,43,.28); }
+        /* ---- Janela de acesso (st.dialog por cima do site) ---- */
+        div:has(> [role="dialog"]) { border-radius:2px !important; }
+        [role="dialog"] h2 { justify-content:center; }
+        [role="dialog"] h2 p { text-align:center; font:300 30px/1.1 'Newsreader', Georgia, serif !important; letter-spacing:-.01em;
+            color:var(--ink); }
+        .acesso-sub { text-align:center; color:var(--muted); font:500 14.5px/1.55 Inter; margin:-.4rem .4rem 1.3rem; }
+        .acesso-sub b { color:var(--ink); }
+        [role="dialog"] .stButton > button:not([kind="tertiary"]),
+        [role="dialog"] .stFormSubmitButton > button { border-radius:0; min-height:2.9rem; box-shadow:none; }
+        [role="dialog"] .stFormSubmitButton > button[kind="primaryFormSubmit"] { background:var(--teal); border-color:var(--teal); }
+        [role="dialog"] .stFormSubmitButton > button[kind="primaryFormSubmit"]:hover { background:var(--teal-dark); border-color:var(--teal-dark); }
+        [role="dialog"] .stFormSubmitButton > button[kind="primaryFormSubmit"] p { color:var(--paper) !important; }
+        [role="dialog"] a.acesso-google { border-radius:0; min-height:2.9rem; }
+        [role="dialog"] a.acesso-google:hover { border-color:var(--ink); }
+        [role="dialog"] div[data-testid="stForm"] { border:none !important; box-shadow:none !important;
+            padding:0 !important; background:transparent !important; }
+        /* Campos retos, fundo claro e contorno fino. */
+        [role="dialog"] [data-testid="stTextInputRootElement"] { border-radius:0 !important; min-height:2.9rem;
+            padding:0 .6rem; background:var(--surface) !important; border:1px solid var(--line-strong) !important; }
+        [role="dialog"] [data-testid="stTextInputRootElement"] * { background:transparent !important; }
+        [role="dialog"] .stTextInput input { border-radius:0 !important; font:400 15px Inter; }
+        [role="dialog"] [data-testid="stTextInputRootElement"]:focus-within { border-color:var(--teal) !important;
+            box-shadow:0 0 0 3px var(--mint) !important; }
+        .acesso-regra { color:var(--faint); font:500 12px/1.45 Inter; margin:-.4rem .9rem .2rem; }
+        .st-key-acesso_trocar_modo { justify-content:center; gap:.3rem; margin-top:.4rem; }
+        .st-key-acesso_trocar_modo p { color:var(--muted); font:500 14px Inter; margin:0 !important; }
+        .st-key-acesso_trocar_modo [data-testid="stMarkdownContainer"] { margin-bottom:0; }
+        .st-key-acesso_trocar_modo button { min-height:0; padding:0; }
+        .st-key-acesso_trocar_modo button p { color:var(--ink) !important; font-weight:700; text-decoration:underline; }
+        .st-key-acesso_esqueci { margin-top:-.7rem; margin-bottom:-.6rem; }
+        .st-key-acesso_esqueci button p { color:var(--muted) !important; font-size:13px; }
+
+        /* Cartões das telas de acesso: linha fina, cantos retos, sem sombra. */
+        div[data-testid="stForm"] { border:1px solid var(--line) !important; border-radius:2px !important;
+            background:var(--surface) !important; padding:1.3rem 1.3rem .5rem !important; box-shadow:none; }
 
         /* ---- Onboarding ---- */
-        [class*="st-key-onb_cartao_"] { background:var(--surface); border:1px solid rgba(205,214,207,.55);
-            border-radius:20px; padding:1.5rem 1.6rem 1.25rem;
-            box-shadow:0 1px 2px rgba(23,35,43,.04), 0 24px 48px -28px rgba(23,35,43,.3); }
+        [class*="st-key-onb_cartao_"] { background:var(--surface); border:1px solid var(--line);
+            border-radius:2px; padding:1.6rem 1.7rem 1.3rem; box-shadow:none; }
         [class*="st-key-onb_cartao_"][class*="_avancar"] { animation:onb-entrar-dir .45s cubic-bezier(.2,.8,.2,1) both; }
         [class*="st-key-onb_cartao_"][class*="_voltar"] { animation:onb-entrar-esq .45s cubic-bezier(.2,.8,.2,1) both; }
         [class*="st-key-onb_cartao_"] > div { animation:onb-subir .45s cubic-bezier(.2,.8,.2,1) both; }
@@ -151,9 +187,9 @@ def _estilo() -> None:
         [class*="st-key-onb_cartao_"] > div:nth-child(n+7) { animation-delay:.24s; }
 
         .onb-passos { display:flex; align-items:center; gap:.5rem; margin:0 0 1rem; }
-        .onb-passo { display:flex; align-items:center; gap:.45rem; color:var(--faint); font:600 12.5px Manrope; white-space:nowrap; }
+        .onb-passo { display:flex; align-items:center; gap:.45rem; color:var(--faint); font:600 12.5px Inter; white-space:nowrap; }
         .onb-bolinha { width:26px; height:26px; border-radius:50%; display:grid; place-items:center; flex:none;
-            background:#eef1ec; color:var(--muted); font:700 12px Manrope; transition:all .3s ease; }
+            background:#EDE7DC; color:var(--muted); font:500 12px Inter; transition:all .3s ease; }
         .onb-passo.atual { color:var(--ink); }
         .onb-passo.atual .onb-bolinha { background:var(--teal); color:#fff; animation:onb-pulso 2.6s ease-in-out infinite; }
         .onb-passo.feito { color:var(--teal-dark); }
@@ -163,35 +199,35 @@ def _estilo() -> None:
             transform-origin:left; animation:onb-elo .55s cubic-bezier(.2,.8,.2,1) both; }
 
         .onb-progresso { display:flex; align-items:center; gap:.8rem; margin:.1rem 0 1.2rem; }
-        .onb-barra { flex:1; height:6px; border-radius:99px; background:#eef1ec; overflow:hidden; }
-        .onb-barra-fill { height:100%; width:var(--para); border-radius:99px;
-            background:linear-gradient(90deg, var(--teal), #35b3a2); transition:width .5s cubic-bezier(.2,.8,.2,1);
+        .onb-barra { flex:1; height:6px; border-radius:2px; background:#EDE7DC; overflow:hidden; }
+        .onb-barra-fill { height:100%; width:var(--para); border-radius:2px;
+            background:linear-gradient(90deg, var(--teal), var(--teal)); transition:width .5s cubic-bezier(.2,.8,.2,1);
             animation:onb-encher .7s cubic-bezier(.2,.8,.2,1) both; }
-        .onb-progresso .onb-pct { font:600 11.5px 'DM Mono'; color:var(--muted); white-space:nowrap; }
+        .onb-progresso .onb-pct { font:600 11.5px Inter; color:var(--muted); white-space:nowrap; }
         .onb-progresso.completo .onb-pct { color:var(--teal-dark); }
-        .onb-progresso.completo .onb-barra-fill { background:linear-gradient(90deg, var(--teal), #35b3a2, var(--teal));
+        .onb-progresso.completo .onb-barra-fill { background:linear-gradient(90deg, var(--teal), var(--teal), var(--teal));
             background-size:200% 100%; animation:onb-encher .7s cubic-bezier(.2,.8,.2,1) both, onb-brilho 2.4s linear infinite; }
 
-        .onb-rotulo { display:flex; align-items:center; gap:.45rem; font:700 13px Manrope; color:var(--ink); margin:.7rem 0 .3rem; }
-        .onb-opcional { font:500 10.5px Manrope; color:var(--muted); background:#f1f3ef; border-radius:99px; padding:.08rem .5rem; }
+        .onb-rotulo { display:flex; align-items:center; gap:.45rem; font:500 13px Inter; color:var(--ink); margin:.7rem 0 .3rem; }
+        .onb-opcional { font:500 10.5px Inter; color:var(--muted); background:#EFE9DE; border-radius:2px; padding:.08rem .5rem; }
         .onb-ok { width:17px; height:17px; border-radius:50%; background:var(--teal); color:#fff; display:inline-grid;
-            place-items:center; font:800 10px Manrope; animation:onb-pop .32s ease both; }
-        .onb-dica { color:var(--muted); font:12px/1.5 Manrope; margin:-.15rem 0 .45rem; }
-        .onb-erro { color:#b4472f; font:600 12px Manrope; margin:-.35rem 0 .3rem; animation:onb-subir .25s ease both; }
-        .onb-logo { width:56px; height:56px; border-radius:12px; object-fit:contain; background:#f6f7f3;
+            place-items:center; font:600 10px Inter; animation:onb-pop .32s ease both; }
+        .onb-dica { color:var(--muted); font:12px/1.5 Inter; margin:-.15rem 0 .45rem; }
+        .onb-erro { color:#b4472f; font:600 12px Inter; margin:-.35rem 0 .3rem; animation:onb-subir .25s ease both; }
+        .onb-logo { width:56px; height:56px; border-radius:2px; object-fit:contain; background:#F3EEE5;
             border:1px solid var(--line); animation:onb-pop .35s ease both; }
-        [class*="st-key-onb_cartao_"] [data-testid="stFileUploaderDropzone"] { border-radius:12px;
-            border:1px dashed transparent; background:#f6f7f3; transition:border-color .15s, background .15s; }
+        [class*="st-key-onb_cartao_"] [data-testid="stFileUploaderDropzone"] { border-radius:2px;
+            border:1px dashed transparent; background:#F3EEE5; transition:border-color .15s, background .15s; }
         [class*="st-key-onb_cartao_"] [data-testid="stFileUploaderDropzone"]:hover { border-color:var(--teal); background:var(--mint); }
-        .st-key-onb_monitorar_cnpj_wrap { margin-top:.5rem; padding:.7rem .9rem; border-radius:12px; background:var(--mint);
+        .st-key-onb_monitorar_cnpj_wrap { margin-top:.5rem; padding:.7rem .9rem; border-radius:2px; background:var(--mint);
             animation:onb-subir .3s ease both; }
-        [class*="st-key-onb_convite_"] { padding:.85rem 1rem; border:1px solid var(--line); border-radius:14px;
-            background:#fbfcfa; justify-content:space-between; transition:border-color .15s, box-shadow .15s; }
+        [class*="st-key-onb_convite_"] { padding:.85rem 1rem; border:1px solid var(--line); border-radius:2px;
+            background:var(--surface); justify-content:space-between; transition:border-color .15s, box-shadow .15s; }
         [class*="st-key-onb_convite_"]:hover { border-color:var(--teal); box-shadow:var(--shadow-sm); }
-        .onb-convite-nome { font:800 15px Manrope; color:var(--ink); margin-bottom:.15rem; }
+        .onb-convite-nome { font:400 20px/1.15 'Newsreader', Georgia, serif; color:var(--ink); margin-bottom:.2rem; }
         .onb-convite .onb-dica { margin:0; }
 
-        [class*="st-key-onb_cartao_"] [data-testid="stButtonGroup"] button { border-radius:999px !important;
+        [class*="st-key-onb_cartao_"] [data-testid="stButtonGroup"] button { border-radius:2px !important;
             border:1px solid var(--line-strong) !important; background:var(--surface) !important;
             transition:border-color .18s ease, background .18s ease, transform .18s ease, box-shadow .18s ease; }
         [class*="st-key-onb_cartao_"] [data-testid="stButtonGroup"] button:hover { border-color:var(--teal) !important;
@@ -214,7 +250,7 @@ def _estilo() -> None:
         @keyframes onb-entrar-esq { from { opacity:0; transform:translateX(-22px); } to { opacity:1; transform:none; } }
         @keyframes onb-subir { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
         @keyframes onb-pop { 0% { transform:scale(.6); opacity:0; } 60% { transform:scale(1.12); opacity:1; } 100% { transform:scale(1); } }
-        @keyframes onb-pulso { 0%,100% { box-shadow:0 0 0 4px var(--mint); } 50% { box-shadow:0 0 0 7px rgba(229,242,236,.45); } }
+        @keyframes onb-pulso { 0%,100% { box-shadow:0 0 0 4px var(--mint); } 50% { box-shadow:0 0 0 7px rgba(236,238,223,.5); } }
         @keyframes onb-elo { from { transform:scaleX(0); } to { transform:scaleX(1); } }
         @keyframes onb-encher { from { width:var(--de); } }
         @keyframes onb-brilho { from { background-position:200% 0; } to { background-position:0 0; } }
@@ -230,7 +266,7 @@ def _estilo() -> None:
 
 def _marca(logo_uri: str, subtitulo: str) -> None:
     st.markdown(
-        f'<div class="acesso-marca"><img src="{logo_uri}" alt="" /><h1>GestorJus</h1>'
+        f'<div class="acesso-marca"><img src="{logo_uri}" alt="" /><h1>gestorjus</h1>'
         f'<div class="lede">{html.escape(subtitulo)}</div></div>',
         unsafe_allow_html=True,
     )
@@ -250,10 +286,25 @@ def _ir_para(etapa: dict | None) -> None:
     st.rerun()
 
 
-def _iniciar_sessao(usuario: autenticacao.UsuarioAutenticado) -> None:
-    perfil = db.garantir_perfil(usuario.id, usuario.email, usuario.nome)
+def _texto_janela(texto_html: str) -> None:
+    st.markdown(f'<div class="acesso-sub">{texto_html}</div>', unsafe_allow_html=True)
+
+
+def abrir_acesso(modo: str) -> None:
+    """Abre a janela de acesso em "entrar" ou "criar" (usado pelos botões do site)."""
+    st.session_state[_JANELA] = modo
     st.session_state.pop(_ETAPA, None)
     st.session_state.pop(_NAO_CONFIRMADO, None)
+
+
+def _fechar_acesso() -> None:
+    for chave in (_JANELA, _ETAPA, _NAO_CONFIRMADO, _ERRO_GOOGLE):
+        st.session_state.pop(chave, None)
+
+
+def _iniciar_sessao(usuario: autenticacao.UsuarioAutenticado) -> None:
+    perfil = db.garantir_perfil(usuario.id, usuario.email, usuario.nome)
+    _fechar_acesso()
     st.session_state["_usuario"] = {"id": usuario.id, "email": usuario.email, "nome": perfil["nome"] or usuario.nome}
     st.session_state["_perfil"] = perfil
     st.rerun()
@@ -263,8 +314,10 @@ def _iniciar_sessao(usuario: autenticacao.UsuarioAutenticado) -> None:
 
 def _form_entrar() -> None:
     with st.form("acesso_form_entrar", border=False):
-        email = st.text_input("E-mail", key="acesso_entrar_email", autocomplete="email")
-        senha = st.text_input("Senha", type="password", key="acesso_entrar_senha", autocomplete="current-password")
+        email = st.text_input("E-mail", key="acesso_entrar_email", autocomplete="email",
+                              placeholder="Endereço de e-mail", label_visibility="collapsed")
+        senha = st.text_input("Senha", type="password", key="acesso_entrar_senha", autocomplete="current-password",
+                              placeholder="Senha", label_visibility="collapsed")
         enviar = st.form_submit_button("Entrar", type="primary", width="stretch")
     if enviar:
         st.session_state.pop(_NAO_CONFIRMADO, None)
@@ -290,20 +343,24 @@ def _form_entrar() -> None:
             if _enviar_codigo(email_pendente, autenticacao.reenviar_codigo_cadastro):
                 _ir_para({"tipo": "confirmar", "email": email_pendente})
 
-    if st.button("Esqueci minha senha", key="acesso_esqueci", type="tertiary"):
-        _ir_para({"tipo": "recuperar"})
+    with st.container(key="acesso_esqueci", horizontal=True, horizontal_alignment="right"):
+        if st.button("Esqueci minha senha", key="acesso_esqueci_botao", type="tertiary"):
+            _ir_para({"tipo": "recuperar"})
 
 
 def _form_criar_conta() -> None:
     with st.form("acesso_form_criar", border=False):
-        nome = st.text_input("Seu nome", key="acesso_criar_nome", autocomplete="name")
-        email = st.text_input("E-mail", key="acesso_criar_email", autocomplete="email")
-        senha = st.text_input(
-            "Senha", type="password", key="acesso_criar_senha", autocomplete="new-password",
-            help=autenticacao.DESCRICAO_SENHA,
-        )
+        nome = st.text_input("Seu nome", key="acesso_criar_nome", autocomplete="name",
+                             placeholder="Seu nome", label_visibility="collapsed")
+        email = st.text_input("E-mail", key="acesso_criar_email", autocomplete="email",
+                              placeholder="Endereço de e-mail", label_visibility="collapsed")
+        senha = st.text_input("Senha", type="password", key="acesso_criar_senha", autocomplete="new-password",
+                              placeholder="Senha", label_visibility="collapsed")
+        st.markdown(f'<div class="acesso-regra">{html.escape(autenticacao.DESCRICAO_SENHA)}</div>',
+                    unsafe_allow_html=True)
         confirmar = st.text_input("Confirmar senha", type="password", key="acesso_criar_confirmar",
-                                  autocomplete="new-password")
+                                  autocomplete="new-password", placeholder="Confirmar senha",
+                                  label_visibility="collapsed")
         enviar = st.form_submit_button("Criar conta", type="primary", width="stretch")
     if not enviar:
         return
@@ -355,13 +412,15 @@ def _processar_retorno_google() -> None:
     if not fluxo or not codigo:
         # Cancelado na tela do Google, ou endereço de retorno fora da lista do Supabase.
         logger.info("Login com Google não concluído (fluxo=%s, código=%s, erro=%s)", bool(fluxo), bool(codigo), erro)
-        st.warning("O login com Google não foi concluído. Tente de novo.")
+        abrir_acesso("entrar")
+        st.session_state[_ERRO_GOOGLE] = "O login com Google não foi concluído. Tente de novo."
         return
     try:
         with st.spinner("Entrando com Google..."):
             usuario = autenticacao.entrar_com_google(fluxo, codigo)
     except autenticacao.ErroAutenticacao as exc:
-        st.error(str(exc))
+        abrir_acesso("entrar")
+        st.session_state[_ERRO_GOOGLE] = str(exc)
         return
     _iniciar_sessao(usuario)
 
@@ -403,10 +462,9 @@ def _botao_google() -> None:
 # --------------------------------------------------------------------------- etapas com código
 
 def _etapa_confirmar(email: str) -> None:
-    _titulo_etapa(
-        "Confirme seu e-mail",
+    _texto_janela(
         f"Enviamos um código para <b>{html.escape(email)}</b>. Digite-o abaixo para ativar sua conta. "
-        "Se não encontrar, confira a caixa de spam.",
+        "Se não encontrar, confira a caixa de spam."
     )
     _mostrar_aviso()
     with st.form("acesso_form_codigo_cadastro", border=False):
@@ -433,8 +491,7 @@ def _etapa_confirmar(email: str) -> None:
 
 
 def _etapa_recuperar() -> None:
-    _titulo_etapa("Esqueci minha senha", "Informe o e-mail da sua conta. Vamos enviar um código para você "
-                                         "criar uma nova senha.")
+    _texto_janela("Informe o e-mail da sua conta. Vamos enviar um código para você criar uma nova senha.")
     with st.form("acesso_form_recuperar", border=False):
         email = st.text_input("E-mail", key="acesso_recuperar_email", autocomplete="email")
         enviar = st.form_submit_button("Enviar código de recuperação", type="primary", width="stretch")
@@ -451,10 +508,9 @@ def _etapa_recuperar() -> None:
 
 
 def _etapa_recuperar_codigo(email: str) -> None:
-    _titulo_etapa(
-        "Crie uma nova senha",
+    _texto_janela(
         f"Se houver uma conta com <b>{html.escape(email)}</b>, enviamos um código para ela. Digite o código e "
-        "a nova senha.",
+        "a nova senha."
     )
     _mostrar_aviso()
     with st.form("acesso_form_nova_senha", border=False):
@@ -490,33 +546,65 @@ def _etapa_recuperar_codigo(email: str) -> None:
 
 # --------------------------------------------------------------------------- telas
 
+_TITULOS_JANELA = {
+    "entrar": "Entre na sua conta",
+    "criar": "Crie sua conta",
+    "confirmar": "Confirme seu e-mail",
+    "recuperar": "Esqueci minha senha",
+    "recuperar_codigo": "Crie uma nova senha",
+}
+
+
+def _trocar_modo(pergunta: str, rotulo: str, modo: str) -> None:
+    with st.container(key="acesso_trocar_modo", horizontal=True, vertical_alignment="center"):
+        st.markdown(html.escape(pergunta))
+        if st.button(rotulo, key="acesso_trocar_modo_botao", type="tertiary"):
+            abrir_acesso(modo)
+            st.rerun()  # a página inteira, para a janela trocar de título
+
+
+def _conteudo_janela(modo: str, etapa: dict) -> None:
+    if not autenticacao.configurado():
+        st.warning("O login ainda não foi configurado pelo administrador do sistema.")
+    if modo == "confirmar":
+        _etapa_confirmar(etapa["email"])
+        return
+    if modo == "recuperar":
+        _etapa_recuperar()
+        return
+    if modo == "recuperar_codigo":
+        _etapa_recuperar_codigo(etapa["email"])
+        return
+
+    criar = modo == "criar"
+    _texto_janela("Comece a organizar o seu escritório em poucos minutos." if criar
+                  else "Acompanhe processos, prazos e acessos do escritório em um só lugar.")
+    erro_google = st.session_state.pop(_ERRO_GOOGLE, None)
+    if erro_google:
+        st.error(erro_google)
+    _botao_google()
+    st.markdown('<div class="acesso-divisor">ou</div>', unsafe_allow_html=True)
+    if criar:
+        _form_criar_conta()
+        _trocar_modo("Já tem uma conta?", "Entrar", "entrar")
+    else:
+        _form_entrar()
+        _trocar_modo("Ainda não tem conta?", "Criar conta", "criar")
+
+
 def render_pagina_acesso(logo_uri: str) -> None:
+    """Site público com a janela de acesso por cima, quando aberta."""
     _estilo()
-    _, centro, _ = st.columns([1, 1.15, 1])
-    with centro:
-        _marca(logo_uri, "A central jurídica do seu escritório.")
-        if not autenticacao.configurado():
-            st.warning("O login ainda não foi configurado pelo administrador do sistema.")
-        _processar_retorno_google()
+    _processar_retorno_google()
+    site_publico.render(logo_uri, abrir_acesso)
 
-        etapa = st.session_state.get(_ETAPA) or {}
-        if etapa.get("tipo") == "confirmar":
-            _etapa_confirmar(etapa["email"])
-            return
-        if etapa.get("tipo") == "recuperar":
-            _etapa_recuperar()
-            return
-        if etapa.get("tipo") == "recuperar_codigo":
-            _etapa_recuperar_codigo(etapa["email"])
-            return
-
-        aba_entrar, aba_criar = st.tabs(["Entrar", "Criar conta"])
-        with aba_entrar:
-            _form_entrar()
-        with aba_criar:
-            _form_criar_conta()
-        st.markdown('<div class="acesso-divisor">ou</div>', unsafe_allow_html=True)
-        _botao_google()
+    etapa = st.session_state.get(_ETAPA) or {}
+    modo = etapa.get("tipo") or st.session_state.get(_JANELA)
+    if modo in _TITULOS_JANELA:
+        # Reaberta a cada execução enquanto o estado disser que está aberta; fechar no X ou no
+        # Esc limpa o estado (on_dismiss) para ela não voltar.
+        janela = st.dialog(_TITULOS_JANELA[modo], width="small", on_dismiss=_fechar_acesso)(_conteudo_janela)
+        janela(modo, etapa)
 
 
 # --------------------------------------------------------------------------- onboarding (1º acesso)
@@ -537,7 +625,7 @@ EXTRAS_PRIMEIRO_ACESSO = "_extras_primeiro_acesso"
 
 _ETAPAS_ONB = (
     ("Escritório", "Comece pelo básico",
-     "Só o nome do escritório é necessário. O resto ajuda o GestorJus a se ajustar a vocês."),
+     "Só o nome do escritório é necessário. O resto ajuda o gestorjus a se ajustar a vocês."),
     ("Tamanho", "Qual é o tamanho do escritório?",
      "Escolha a faixa mais próxima — não precisa ser exato."),
     ("Atuação", "Em que vocês atuam?",
@@ -545,7 +633,7 @@ _ETAPAS_ONB = (
     ("Rotina", "Como é o dia a dia de vocês?",
      "Os sistemas que vocês usam e o que resolver primeiro."),
     ("Equipe", "Quem mais trabalha com você?",
-     "Convide colegas para usar o GestorJus no mesmo escritório. Dá para fazer isso depois."),
+     "Convide colegas para usar o gestorjus no mesmo escritório. Dá para fazer isso depois."),
 )
 
 _ICONES_PRIORIDADE = {
@@ -714,15 +802,15 @@ def _etapa_onb_equipe(dados: onboarding.DadosOnboarding) -> None:
                  label_visibility="collapsed", height=90, persist_state="session")
     _erro_campo(dados.problemas().get("convites"))
     st.markdown(
-        '<div class="onb-dica" style="margin-top:.4rem">Quem entrar no GestorJus com um desses e-mails vai '
-        "poder entrar no seu escritório. O GestorJus não manda e-mail: avise a pessoa. Também dá para "
+        '<div class="onb-dica" style="margin-top:.4rem">Quem entrar no gestorjus com um desses e-mails vai '
+        "poder entrar no seu escritório. O gestorjus não manda e-mail: avise a pessoa. Também dá para "
         "convidar depois, em Home › Equipe.</div>",
         unsafe_allow_html=True,
     )
     if validos:
         nome = dados.nome_escritorio.strip() or onboarding.nome_padrao_escritorio(dados.nome_usuario)
         st.caption("Mensagem pronta para mandar aos colegas:")
-        st.code(f"Oi! Criei o escritório {nome} no GestorJus. Entre em {endereco_app()} com este "
+        st.code(f"Oi! Criei o escritório {nome} no gestorjus. Entre em {endereco_app()} com este "
                 "e-mail para participar.", language=None, wrap_lines=True)
 
 
@@ -839,7 +927,7 @@ def _tela_convites(usuario: dict, convites: list[dict]) -> None:
     with st.container(key="onb_cartao_convite_avancar"):
         _titulo_etapa(
             "Você foi convidado" if len(convites) == 1 else "Você tem convites",
-            "Entre no escritório de quem convidou você para usar o GestorJus com a equipe.",
+            "Entre no escritório de quem convidou você para usar o gestorjus com a equipe.",
         )
         for convite in convites:
             with st.container(key=f"onb_convite_{convite['id']}", horizontal=True, vertical_alignment="center"):

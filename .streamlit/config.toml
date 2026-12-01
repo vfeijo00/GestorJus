@@ -1,0 +1,14 @@
+# Tema do Streamlit com a identidade do gestorjus (veja DESIGN.md e identidade.py).
+# Vale para os componentes nativos: campos, caixas de seleção, abas, janelas, avisos.
+
+[theme]
+base = "light"
+primaryColor = "#5E6B43"
+backgroundColor = "#F7F2EA"
+secondaryBackgroundColor = "#EFE9DE"
+textColor = "#2F342F"
+linkColor = "#46512F"
+borderColor = "#DAD3C6"
+baseRadius = "0.125rem"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap, sans-serif"
+headingFont = "Newsreader:https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,300;0,6..72,400;0,6..72,500;1,6..72,400&display=swap, serif"
