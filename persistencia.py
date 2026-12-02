@@ -181,6 +181,31 @@ def carregar_sessao(
     return avisos
 
 
+def atualizar_chave(
+    escritorio_id: str,
+    usuario_id: str,
+    chave: str,
+    atualizar: Callable[[Any], Any],
+) -> Any:
+    """Lê uma chave do banco, aplica `atualizar` e grava o resultado, sem passar por uma sessão.
+    Serve para quem não tem o estado carregado — ex.: a aba que recebe a volta do Google ao
+    conectar o Gmail. Levanta exceção se não conseguir ler ou gravar."""
+    dono = _dono(chave, usuario_id)
+    atual = None
+    for linha in db.carregar_estado(escritorio_id, [dono]):
+        if linha["chave"] == chave and linha["dono"] == dono:
+            texto = _decifrar(linha["dados_cifrados"]) if linha["dados_cifrados"] else linha["dados"]
+            atual = desserializar(texto)
+    novo = atualizar(atual)
+    texto = serializar(novo)
+    if chave in CHAVES_CIFRADAS:
+        db.salvar_estado(escritorio_id, dono, chave, dados_json=None, dados_cifrados=_cifrar(texto),
+                         usuario_id=usuario_id)
+    else:
+        db.salvar_estado(escritorio_id, dono, chave, dados_json=texto, dados_cifrados=None, usuario_id=usuario_id)
+    return novo
+
+
 def salvar_se_mudou(estado: MutableMapping[str, Any], escritorio_id: str, usuario_id: str) -> list[str]:
     """Grava no banco as chaves que mudaram desde a última gravação. Nunca levanta exceção:
     devolve a lista de chaves que não puderam ser salvas (ficam pendentes para a próxima vez)."""

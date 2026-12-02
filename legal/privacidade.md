@@ -1,0 +1,92 @@
+O gestorjus usa seus dados só para prestar o serviço de acompanhamento processual. Não vendemos dados, não exibimos anúncios e acessamos o Gmail apenas para enviar os e-mails que você pede.
+
+## 1. Quem somos
+
+O gestorjus é uma plataforma de gestão e acompanhamento processual para escritórios de advocacia, mantida por **[preencher: nome ou razão social, CNPJ/CPF]**.
+
+- Para os dados da sua conta, o gestorjus é o **controlador**, nos termos da Lei nº 13.709/2018 (LGPD).
+- Para os dados de clientes e processos que o escritório cadastra, o escritório é o controlador e o gestorjus atua como **operador**, tratando esses dados só conforme as instruções do escritório.
+
+## 2. Dados que coletamos
+
+| Categoria | Exemplos | Origem |
+| --- | --- | --- |
+| Conta | Nome, e-mail, identificador da conta | Você, ou o login com Google |
+| Escritório | Nome, CNPJ, áreas de atuação, logotipo, membros da equipe | Você |
+| Processos | Números de processos, links de acesso, prazos, e-mails de destinatários | Você e fontes públicas (CNJ/DataJud, DJEN, TCU) |
+| Credenciais de sistemas | Logins e senhas de sistemas que você decide guardar (ex.: SEI) | Você |
+| Gmail | Token de autorização e e-mail da conta conectada | Google, após sua autorização |
+| Uso técnico | Registros de erro e de acesso necessários ao funcionamento | Gerados automaticamente |
+
+Não coletamos dados sensíveis (art. 5º, II, da LGPD) de forma intencional. Não insira esse tipo de dado em campos livres.
+
+## 3. Como usamos os dados
+
+Usamos os dados só para:
+
+- criar e manter sua conta e a do escritório;
+- consultar e organizar movimentações e prazos dos processos cadastrados;
+- avisar sobre links e prazos a vencer;
+- enviar, quando você pedir, os e-mails preparados pelo app;
+- manter a segurança e corrigir falhas.
+
+As bases legais são a execução do contrato (art. 7º, V, da LGPD), o legítimo interesse para segurança e melhoria do serviço (art. 7º, IX) e o cumprimento de obrigação legal (art. 7º, II). Não usamos seus dados para publicidade nem os vendemos.
+
+## 4. Dados do Google (Gmail)
+
+A conexão com o Gmail é opcional e só acontece depois da sua autorização na tela do Google.
+
+- **Envio (`gmail.send`):** o gestorjus envia, em seu nome, só os e-mails que você confirma no app. Não lê, não apaga e não altera e-mails da sua caixa.
+- **Leitura (`gmail.readonly`), só se você ativar a opção do TCU:** o app busca apenas os e-mails com o assunto "[TCU] Acompanhamento Processual" para importar as movimentações. Os demais e-mails não são lidos nem guardados.
+- **Identificação (`openid`, `userinfo.email`):** usamos o e-mail da conta Google para mostrar qual conta está conectada e para definir o remetente.
+
+O uso de informações recebidas das APIs do Google segue a [Política de Dados do Usuário dos Serviços de API do Google](https://developers.google.com/terms/api-services-user-data-policy), incluindo os requisitos de Uso Limitado. Em especial, os dados do Google:
+
+- são usados só para oferecer as funções descritas acima, visíveis para você no app;
+- não são transferidos a terceiros, exceto quando necessário para essas funções, por exigência legal ou com seu consentimento;
+- não são usados para publicidade nem para treinar modelos de inteligência artificial;
+- não são lidos por pessoas, exceto com seu consentimento, por segurança ou por exigência legal.
+
+Você pode desconectar a conta a qualquer momento em **Autenticações → Desconectar conta Google**, ou em [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Ao desconectar, o token é revogado e apagado.
+
+## 5. Compartilhamento e onde os dados ficam
+
+Só compartilhamos dados com os fornecedores que fazem o serviço funcionar, dentro do necessário:
+
+| Fornecedor | Para quê |
+| --- | --- |
+| Supabase | Banco de dados e login |
+| Streamlit Community Cloud (Snowflake) | Hospedagem do app |
+| Google | Login com Google e envio pelo Gmail, quando você conecta |
+| Fontes públicas (CNJ/DataJud, DJEN, TCU) | Consulta de processos; recebem só o número consultado |
+
+Alguns desses fornecedores podem guardar dados fora do Brasil. Nesses casos, a transferência segue o art. 33 da LGPD. Também podemos compartilhar dados por ordem judicial ou exigência legal.
+
+## 6. Segurança e retenção
+
+- Senhas de sistemas e o token do Gmail ficam **criptografados** no banco, com uma chave guardada fora dele.
+- A comunicação com o app usa conexão segura (HTTPS).
+- Cada escritório só acessa os próprios dados.
+
+Guardamos os dados enquanto a conta estiver ativa. Se você pedir a exclusão, apagamos os dados em até **[preencher: prazo, ex.: 30 dias]**, salvo o que a lei exigir manter. Nenhum sistema é totalmente imune a incidentes. Se houver um incidente relevante, avisaremos os afetados e a ANPD, como manda a LGPD.
+
+## 7. Seus direitos
+
+Pela LGPD (art. 18), você pode pedir a qualquer momento:
+
+- confirmação de que tratamos seus dados e acesso a eles;
+- correção de dados incompletos ou errados;
+- exclusão, anonimização ou bloqueio de dados desnecessários;
+- portabilidade dos dados;
+- informação sobre com quem compartilhamos;
+- revogação do consentimento, quando ele for a base legal.
+
+Se você é cliente de um escritório que usa o gestorjus, fale primeiro com o escritório, que é o controlador dos seus dados. Você também pode reclamar à Autoridade Nacional de Proteção de Dados (ANPD).
+
+O gestorjus é destinado a profissionais e não é voltado a menores de 18 anos.
+
+## 8. Alterações e contato
+
+Podemos atualizar esta política. Mudanças relevantes serão avisadas no app ou por e-mail antes de valer.
+
+Encarregado de dados (DPO) e contato: **[preencher: nome]**, **[preencher: e-mail de contato]**.

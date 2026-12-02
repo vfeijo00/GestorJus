@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import sys
+import time
 import urllib.parse
 import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -32,16 +33,6 @@ if "DATAJUD_API_KEY" not in os.environ:
             os.environ["DATAJUD_API_KEY"] = st.secrets["DATAJUD_API_KEY"]
     except Exception:
         pass
-
-# Credenciais OAuth do app Google (Client ID/Secret), cadastradas uma única vez pelo
-# desenvolvedor via variável de ambiente ou st.secrets — nunca digitadas na interface.
-for _google_env_var in ("GOOGLE_OAUTH_CLIENT_ID", "GOOGLE_OAUTH_CLIENT_SECRET"):
-    if _google_env_var not in os.environ:
-        try:
-            if _google_env_var in st.secrets:
-                os.environ[_google_env_var] = st.secrets[_google_env_var]
-        except Exception:
-            pass
 
 # Conectores ativos nesta versão, lidos de GESTORJUS_CONECTORES (variável de ambiente ou
 # st.secrets), separados por vírgula — ex.: "SEI" ou "DJe,DET,SEI,TCU". Padrão: só o SEI,
@@ -74,6 +65,7 @@ CONECTOR_DESATIVADO_MSG = "Conector desativado nesta versão."
 from comunica_client import ComunicaClient, ComunicaError  # noqa: E402
 from datajud_client import DataJudClient, DataJudConfigError, DataJudError, NumeroProcessoCNJ  # noqa: E402
 import db  # noqa: E402
+import gmail_oauth  # noqa: E402
 import persistencia  # noqa: E402
 import onboarding  # noqa: E402
 import telas_acesso  # noqa: E402
@@ -883,10 +875,6 @@ def collect_alert_recipients(alerts: list[dict]) -> list[str]:
     return recipients
 
 
-GMAIL_SCOPES = [
-    "https://www.googleapis.com/auth/gmail.send",
-    "https://www.googleapis.com/auth/gmail.readonly",  # leitura dos e-mails de push do TCU
-]
 GMAIL_DOMAINS = {"gmail.com", "googlemail.com"}
 
 
@@ -896,66 +884,129 @@ def is_gmail_address(email: str | None) -> bool:
     return email.strip().lower().rsplit("@", 1)[-1] in GMAIL_DOMAINS
 
 
-def _google_oauth_client_config() -> dict | None:
-    client_id = os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip()
-    client_secret = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip()
-    if not client_id or not client_secret:
-        return None
-    return {
-        "installed": {
-            "client_id": client_id,
-            "client_secret": client_secret,
-            "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-            "token_uri": "https://oauth2.googleapis.com/token",
-            "redirect_uris": ["http://localhost"],
-        }
-    }
+_LINKS_GMAIL = "_gmail_links"  # {ler_caixa: {"url", "state", "criado_em"}} desta sessão
+_RENOVAR_LINK_GMAIL_SEGUNDOS = 20 * 60  # antes de o fluxo expirar no servidor (30 min)
 
 
-def conectar_conta_google() -> tuple[bool, str]:
-    """Abre o navegador para o login/consentimento do Google e guarda as credenciais na sessão."""
-    client_config = _google_oauth_client_config()
-    if not client_config:
-        return False, "Informe o Client ID e o Client Secret do Google Cloud antes de conectar."
+def _link_conectar_gmail(ler_caixa: bool) -> Optional[str]:
+    """URL do consentimento do Google para esta sessão, reaproveitada enquanto o fluxo vale."""
+    links = st.session_state.setdefault(_LINKS_GMAIL, {})
+    link = links.get(ler_caixa)
+    if link and time.time() - link["criado_em"] < _RENOVAR_LINK_GMAIL_SEGUNDOS:
+        return link["url"]
+    perfil = st.session_state.get("_perfil") or {}
     try:
-        from google_auth_oauthlib.flow import InstalledAppFlow
-    except ImportError:
-        return False, "Bibliotecas do Google não instaladas. Rode: pip install -r requirements.txt"
-    try:
-        flow = InstalledAppFlow.from_client_config(client_config, scopes=GMAIL_SCOPES)
-        creds = flow.run_local_server(port=0)
+        url, state = gmail_oauth.iniciar(
+            telas_acesso.endereco_app(), perfil["escritorio_id"], perfil["id"], ler_caixa=ler_caixa,
+            email_sugerido=st.session_state.firm_profile.get("email") or None,
+        )
     except Exception as exc:
-        return False, f"Falha na autenticação com o Google: {exc}"
-    st.session_state.email_sender_config["oauth_account"] = creds.to_json()
-    return True, "Conta Google conectada."
+        logger.warning("Não foi possível preparar a conexão com o Gmail: %s", exc)
+        return None
+    links[ler_caixa] = {"url": url, "state": state, "criado_em": time.time()}
+    return url
+
+
+def _buscar_conexao_gmail_concluida() -> bool:
+    """Traz para esta sessão a conexão concluída na aba que voltou do Google."""
+    for link in list((st.session_state.get(_LINKS_GMAIL) or {}).values()):
+        config = gmail_oauth.resultado(link["state"])
+        if config:
+            st.session_state.email_sender_config = {**st.session_state.email_sender_config, **config}
+            st.session_state.pop(_LINKS_GMAIL, None)
+            return True
+    return False
+
+
+@st.fragment(run_every=3)
+def _aguardar_conexao_gmail() -> None:
+    """Enquanto a conta não está conectada, confere a cada 3 s se a autorização chegou na outra aba."""
+    if _buscar_conexao_gmail_concluida():
+        st.toast("Conta Google conectada.", icon=":material/check_circle:")
+        st.rerun(scope="app")
+    st.caption("Depois de autorizar no Google, esta página atualiza sozinha.")
 
 
 def desconectar_conta_google() -> None:
-    st.session_state.email_sender_config["oauth_account"] = None
+    gmail_oauth.revogar(st.session_state.email_sender_config.get("oauth_account"))
+    st.session_state.email_sender_config = {
+        **st.session_state.email_sender_config, "oauth_account": None, "conta": None,
+    }
+
+
+def _processar_retorno_gmail() -> None:
+    """Na volta do Google (?state=gmail-...&code=...): conclui a conexão e grava o token no banco.
+    Esta aba é uma sessão nova, sem login; a aba original busca o resultado sozinha."""
+    state = st.query_params.get("state")
+    if not gmail_oauth.e_retorno(state):
+        return
+    codigo = st.query_params.get("code")
+    erro = st.query_params.get("error")
+    st.query_params.clear()
+
+    st.markdown("### Conexão com o Gmail")
+    try:
+        if not codigo:
+            raise gmail_oauth.ErroGmail(
+                "A autorização foi cancelada na tela do Google." if erro == "access_denied"
+                else f"O Google não concluiu a autorização ({erro or 'sem código de retorno'})."
+            )
+        with st.spinner("Concluindo a conexão com o Google..."):
+            conexao = gmail_oauth.concluir(state, codigo)
+    except gmail_oauth.ErroGmail as exc:
+        st.error(str(exc))
+        st.caption("Feche esta aba, volte ao gestorjus e tente de novo em Autenticações.")
+        st.stop()
+
+    try:
+        persistencia.atualizar_chave(
+            conexao.escritorio_id, conexao.usuario_id, "email_sender_config",
+            lambda atual: {**(atual if isinstance(atual, dict) else {}), **conexao.config},
+        )
+    except Exception:
+        logger.exception("Falha ao gravar a conexão do Gmail no banco")
+        st.warning("Conta conectada, mas não foi possível salvá-la agora. Volte à aba do gestorjus sem "
+                   "recarregá-la: ela recebe a conexão em alguns segundos.")
+        st.stop()
+    conta = conexao.config.get("conta")
+    st.success(f"Conta Google {'(' + conta + ') ' if conta else ''}conectada ao gestorjus.")
+    st.caption("Pode fechar esta aba e voltar ao gestorjus. A página de Autenticações atualiza sozinha.")
+    st.stop()
+
+
+def _credenciais_gmail():
+    """Credenciais da conta conectada, renovadas se preciso (e a renovação salva na sessão)."""
+    from google.auth.transport.requests import Request
+    from google.oauth2.credentials import Credentials
+
+    token_json = st.session_state.email_sender_config["oauth_account"]
+    # Sem passar escopos: usa os que foram concedidos, guardados no próprio token.
+    creds = Credentials.from_authorized_user_info(json.loads(token_json))
+    if not creds.valid and creds.refresh_token:
+        creds.refresh(Request())
+        st.session_state.email_sender_config = {
+            **st.session_state.email_sender_config, "oauth_account": creds.to_json(),
+        }
+    return creds
 
 
 def _enviar_email_oauth_google(remetente: str, destinatarios: list[str], assunto: str, corpo: str) -> tuple[bool, str]:
     token_json = st.session_state.email_sender_config.get("oauth_account")
     if not token_json:
-        return False, "Conecte sua conta Google na página E-mails antes de enviar."
+        return False, "Conecte sua conta Google em Autenticações antes de enviar."
     if not destinatarios:
         return False, "Nenhum destinatário informado."
     try:
-        from google.auth.transport.requests import Request
-        from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
     except ImportError:
         return False, "Bibliotecas do Google não instaladas. Rode: pip install -r requirements.txt"
 
-    creds = Credentials.from_authorized_user_info(json.loads(token_json), GMAIL_SCOPES)
     try:
-        if creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-            st.session_state.email_sender_config["oauth_account"] = creds.to_json()
-
+        creds = _credenciais_gmail()
         msg = MIMEText(corpo, "plain", "utf-8")
         msg["Subject"] = assunto
-        msg["From"] = remetente
+        # O Gmail só envia como a própria conta conectada.
+        msg["From"] = st.session_state.email_sender_config.get("conta") or remetente
         msg["To"] = ", ".join(destinatarios)
         raw = base64.urlsafe_b64encode(msg.as_bytes()).decode("ascii")
 
@@ -999,6 +1050,16 @@ def mailto_compose_url(destinatarios: list[str], assunto: str, corpo: str) -> st
 
 def google_account_connected() -> bool:
     return bool(st.session_state.email_sender_config.get("oauth_account"))
+
+
+def gmail_pode_ler_caixa() -> bool:
+    """A conta conectada autorizou a leitura da caixa (usada pelo push do TCU)?"""
+    token_json = st.session_state.email_sender_config.get("oauth_account")
+    return gmail_oauth.ESCOPO_LEITURA in gmail_oauth.escopos_do_token(token_json)
+
+
+TCU_SEM_LEITURA_MSG = ("Conecte a conta Google em Autenticações marcando \"Também ler os e-mails de push "
+                       "do TCU\".")
 
 
 TCU_PROCESSO_REGEX = re.compile(r"^\s*(\d{3})\.?(\d{3})/(\d{4})-(\d)\s*$")
@@ -1116,21 +1177,15 @@ def sincronizar_tcu_push() -> tuple[int, list[str]]:
     movimentações dos processos cadastrados. Retorna (quantidade de movimentações novas, avisos)."""
     if not conector_ativo("TCU"):
         return 0, [CONECTOR_DESATIVADO_MSG]
-    if not google_account_connected():
-        return 0, ["Conecte sua conta Google em Autenticações para sincronizar automaticamente."]
+    if not gmail_pode_ler_caixa():
+        return 0, [TCU_SEM_LEITURA_MSG]
     try:
-        from google.auth.transport.requests import Request
-        from google.oauth2.credentials import Credentials
         from googleapiclient.discovery import build
     except ImportError:
         return 0, ["Bibliotecas do Google não instaladas. Rode: pip install -r requirements.txt"]
 
-    token_json = st.session_state.email_sender_config["oauth_account"]
-    creds = Credentials.from_authorized_user_info(json.loads(token_json), GMAIL_SCOPES)
     try:
-        if creds.expired and creds.refresh_token:
-            creds.refresh(Request())
-            st.session_state.email_sender_config["oauth_account"] = creds.to_json()
+        creds = _credenciais_gmail()
         service = build("gmail", "v1", credentials=creds)
         resultado_busca = service.users().messages().list(
             userId="me", q='subject:"[TCU] Acompanhamento Processual"', maxResults=50
@@ -3490,6 +3545,8 @@ def sair_da_conta() -> None:
     st.rerun()
 
 
+_processar_retorno_gmail()  # aba que voltou do Google ao conectar o Gmail (sem login)
+
 _usuario_logado = st.session_state.get("_usuario")
 if _usuario_logado is None:
     telas_acesso.render_pagina_acesso(_logo_acesso())
@@ -3727,7 +3784,7 @@ elif module == "Painel Geral":
                 notice=lambda numero=item["number"]: _render_dje_dialog_notices(numero),
             )
         elif kind == "TCU":
-            _tcu_conectado_painel = google_account_connected()
+            _tcu_conectado_painel = gmail_pode_ler_caixa()
             show_movimentacoes_dialog(
                 f"TCU · {item['number']}",
                 ultima_atualizacao=item.get("last_query"),
@@ -3750,7 +3807,7 @@ elif module == "Painel Geral":
                 sincronizar_disabled=not _tcu_conectado_painel,
                 sincronizar_help=(
                     "Lê a caixa do Gmail conectado em busca de e-mails de push do TCU."
-                    if _tcu_conectado_painel else "Conecte sua conta Google em Autenticações primeiro."
+                    if _tcu_conectado_painel else TCU_SEM_LEITURA_MSG
                 ),
                 busca_publica_url=tcu_pesquisa_publica_url(item["number"]),
             )
@@ -4376,7 +4433,7 @@ elif module == "Monitoramento":
 
     if "TCU" in _mon_tabs:
         with _mon_tabs["TCU"]:
-            _tcu_conectado = google_account_connected()
+            _tcu_conectado = gmail_pode_ler_caixa()
 
             if not st.session_state.tcu_processes:
                 status("Nenhum processo TCU cadastrado ainda. Cadastre um processo para consultar.", "warn")
@@ -4401,7 +4458,7 @@ elif module == "Monitoramento":
                         key="sincronizar_tcu",
                         disabled=not _tcu_conectado,
                         help="Lê a caixa do Gmail conectado em busca de e-mails de push do TCU."
-                        if _tcu_conectado else "Conecte sua conta Google em Autenticações primeiro.",
+                        if _tcu_conectado else TCU_SEM_LEITURA_MSG,
                     ):
                         with st.spinner("Sincronizando..."):
                             tcu_novos, tcu_avisos = sincronizar_tcu_push()
@@ -5048,33 +5105,49 @@ elif module == "Autenticações":
     else:
         _oauth_connected = bool(st.session_state.email_sender_config.get("oauth_account"))
         if _oauth_connected:
-            status("Conta Google conectada. O envio de \"Solicitar novo link\" acontece automaticamente.", "ok")
+            _conta_conectada = st.session_state.email_sender_config.get("conta")
+            status(
+                f"Conta Google conectada{' (' + html.escape(_conta_conectada) + ')' if _conta_conectada else ''}. "
+                "O envio de \"Solicitar novo link\" acontece automaticamente.",
+                "ok",
+            )
+            if _conta_conectada and _conta_conectada.lower() != _remetente.strip().lower():
+                status(
+                    f"Os e-mails saem como {html.escape(_conta_conectada)}, a conta autorizada no Google — "
+                    "diferente do e-mail do Perfil do escritório.",
+                    "warn",
+                )
+            if conector_ativo("TCU") and not gmail_pode_ler_caixa():
+                st.caption("A leitura dos e-mails de push do TCU não foi autorizada. Para ativá-la, desconecte e "
+                           "conecte de novo marcando essa opção.")
             if st.button("Desconectar conta Google", key="oauth_google_disconnect_button"):
                 desconectar_conta_google()
                 st.rerun()
         else:
             status("Conecte sua conta Google para permitir o envio automático via Gmail.", "warn")
-            _client_ready = _google_oauth_client_config() is not None
+            _client_ready = gmail_oauth.configurado()
             if not _client_ready:
                 status(
                     "Credenciais do app Google ainda não configuradas pelo administrador do sistema.",
                     "neutral",
                 )
-            if st.button(
+            _ler_caixa = conector_ativo("TCU") and st.checkbox(
+                "Também ler os e-mails de push do TCU",
+                key="oauth_google_ler_caixa",
+                help="Dá ao gestorjus acesso de leitura à caixa do Gmail, para importar as movimentações "
+                     "que o TCU manda por e-mail. Sem isso, o app só envia e-mails.",
+            )
+            _url_google = _link_conectar_gmail(_ler_caixa) if _client_ready else None
+            st.link_button(
                 ":material/login: Conectar com Google",
-                key="oauth_google_connect_button",
-                disabled=not _client_ready,
-                help="Abre o navegador para você fazer login e autorizar o envio." if _client_ready
-                else "Credenciais do app Google não configuradas.",
+                _url_google or "about:blank",
+                disabled=not _url_google,
+                help="Abre o Google numa aba nova para você autorizar o envio. Depois, volte a esta aba."
+                if _url_google else "Credenciais do app Google não configuradas.",
                 use_container_width=True,
-            ):
-                with st.spinner("Aguardando login no navegador..."):
-                    ok, msg = conectar_conta_google()
-                if ok:
-                    st.success(msg)
-                    st.rerun()
-                else:
-                    st.error(msg)
+            )
+            if _url_google:
+                _aguardar_conexao_gmail()
 
     st.markdown('<div class="eyebrow">CREDENCIAIS</div>', unsafe_allow_html=True)
     st.caption(
