@@ -60,6 +60,7 @@ AREAS_ATUACAO = (
 # Sistemas que o escritório usa no dia a dia. Os que o gestorjus acompanha aparecem primeiro
 # na lista de primeiros passos da Home.
 SISTEMAS = {
+    "dje": "DJe",
     "pje": "PJe",
     "eproc": "eproc",
     "esaj": "e-SAJ",
@@ -69,8 +70,28 @@ SISTEMAS = {
     "det": "DET",
 }
 # Sistema escolhido -> conector do gestorjus que cuida dele.
-CONECTOR_DO_SISTEMA = {"sei": "SEI", "tcu": "TCU", "det": "DET", "pje": "DJe", "eproc": "DJe",
+CONECTOR_DO_SISTEMA = {"sei": "SEI", "tcu": "TCU", "det": "DET", "dje": "DJe", "pje": "DJe", "eproc": "DJe",
                        "esaj": "DJe", "projudi": "DJe"}
+
+# Tribunais e órgãos onde o escritório tem processos. A lista ajuda a buscar; quem não achar o
+# seu escreve o nome (o campo aceita texto livre). Guardados como texto, na ordem escolhida.
+_UFS_TRIBUNAIS = ("AC", "AL", "AP", "AM", "BA", "CE", "DFT", "ES", "GO", "MA", "MT", "MS", "MG", "PA",
+                  "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO")
+_REGIOES_TRF = ("DF, Norte, Centro-Oeste, BA, MA e PI", "RJ e ES", "SP e MS", "RS, SC e PR", "Nordeste", "MG")
+_REGIOES_TRT = ("RJ", "SP capital", "MG", "RS", "BA", "PE", "CE", "PA e AP", "PR", "DF e TO", "AM e RR", "SC",
+                "PB", "RO e AC", "Campinas/SP", "MA", "ES", "GO", "AL", "SE", "RN", "PI", "MT", "MS")
+ORGAOS_SUGERIDOS = (
+    "STF", "STJ", "TST", "TSE", "STM",
+    *(f"TRF-{n} ({regiao})" for n, regiao in enumerate(_REGIOES_TRF, start=1)),
+    *(f"TJ{uf}" for uf in _UFS_TRIBUNAIS),
+    *(f"TRT-{n} ({regiao})" for n, regiao in enumerate(_REGIOES_TRT, start=1)),
+    "TCU", *("TCDF" if uf == "DFT" else f"TCE-{uf}" for uf in _UFS_TRIBUNAIS),
+    "CARF", "Receita Federal", "PGFN", "INSS", "AGU", "CGU", "CADE", "Ministério do Trabalho (MTE)",
+    "ANAC", "ANATEL", "ANEEL", "ANP", "ANS", "ANTT", "ANVISA", "IBAMA", "Procon",
+    "Secretaria da Fazenda (estadual)", "Prefeitura (municipal)",
+)
+MAX_ORGAOS = 60
+MAX_TAMANHO_ORGAO = 80
 
 MAX_CONVITES = 20
 LOGO_MAX_BYTES = 2 * 1024 * 1024
@@ -80,12 +101,17 @@ UFS = (
     "PB", "PR", "PE", "PI", "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO",
 )
 
-# O que a pessoa quer resolver primeiro -> (texto, módulo do app onde ela começa).
+# O que a pessoa quer resolver primeiro -> (texto, módulo do app onde ela começa). Uma opção por
+# etapa da jornada principal (cadastrar a carteira, configurar os acessos, obter os dados, consultar
+# o painel, responder aos alertas, comprovar as consultas), na mesma ordem, para não puxar a escolha:
+# a resposta indica onde está o maior gargalo do escritório hoje.
 PRIORIDADES = {
-    "monitoramento": ("Acompanhar processos e publicações", "Monitoramento"),
-    "painel": ("Ver tudo num painel", "Painel Geral"),
+    "carteira": ("Reunir os processos num só lugar", "Cadastro"),
     "acessos": ("Organizar senhas e certificados", "Autenticações"),
-    "emails": ("Avisar clientes por e-mail", "Links e E-mails"),
+    "monitoramento": ("Acompanhar processos e publicações", "Monitoramento"),
+    "painel": ("Visualizar tudo num painel", "Painel Geral"),
+    "alertas": ("Não deixar links de acesso vencerem", "Links e E-mails"),
+    "comprovante": ("Comprovar as consultas feitas", "Painel Geral"),
 }
 
 
@@ -160,6 +186,7 @@ class DadosOnboarding:
     oab_numero: str = ""
     oab_uf: Optional[str] = None
     sistemas: list[str] = field(default_factory=list)
+    orgaos: list[str] = field(default_factory=list)  # tribunais e órgãos (texto livre ou da lista)
     prioridade: Optional[str] = None
     convites: str = ""  # e-mails digitados na etapa Equipe
 
@@ -167,7 +194,7 @@ class DadosOnboarding:
     # de fora para o perfil chegar a 100% sem eles.
     CAMPOS_PROGRESSO = (
         "nome_escritorio", "nome_usuario", "cargo", "faixa_advogados", "faixa_funcionarios",
-        "faixa_clientes", "areas_atuacao", "uf", "sistemas", "prioridade",
+        "faixa_clientes", "areas_atuacao", "uf", "sistemas", "orgaos", "prioridade",
     )
 
     def progresso(self) -> float:
@@ -212,10 +239,22 @@ class DadosOnboarding:
             "oab_numero": apenas_digitos(self.oab_numero) if oab_ok else None,
             "oab_uf": self.oab_uf if oab_ok else None,
             "sistemas": [codigo for codigo in SISTEMAS if codigo in self.sistemas],
+            "orgaos": limpar_orgaos(self.orgaos),
             "prioridade": self.prioridade if self.prioridade in PRIORIDADES else None,
             "convites": [] if "convites" in erros else ler_emails(self.convites)[0],
             "pulado": pulado,
         }
+
+
+def limpar_orgaos(orgaos) -> list[str]:
+    """Tira espaços extras, vazios e repetidos (sem diferenciar maiúsculas) e limita tamanho e quantidade."""
+    limpos, vistos = [], set()
+    for orgao in orgaos or []:
+        texto = " ".join(str(orgao).split())[:MAX_TAMANHO_ORGAO]
+        if texto and texto.casefold() not in vistos:
+            vistos.add(texto.casefold())
+            limpos.append(texto)
+    return limpos[:MAX_ORGAOS]
 
 
 def _preenchido(valor) -> bool:

@@ -50,7 +50,7 @@ _SELECT_PERFIL = """
            p.oab_numero, p.oab_uf,
            p.escritorio_id::text as escritorio_id, e.nome as escritorio_nome,
            e.cnpj as escritorio_cnpj, e.uf as escritorio_uf,
-           e.areas_atuacao as escritorio_areas, e.sistemas as escritorio_sistemas,
+           e.areas_atuacao as escritorio_areas, e.sistemas as escritorio_sistemas, e.orgaos as escritorio_orgaos,
            e.faixa_advogados, e.faixa_funcionarios, e.faixa_clientes
       from public.perfis p
       left join public.escritorios e on e.id = p.escritorio_id
@@ -117,9 +117,9 @@ def criar_escritorio_para(usuario_id: str, dados: dict[str, Any]) -> dict[str, A
                 """
                 insert into public.escritorios
                        (nome, cnpj, uf, faixa_advogados, faixa_funcionarios, faixa_clientes,
-                        areas_atuacao, sistemas, onboarding_concluido_em, onboarding_pulado)
+                        areas_atuacao, sistemas, orgaos, onboarding_concluido_em, onboarding_pulado)
                 values (:nome, :cnpj, :uf, :faixa_advogados, :faixa_funcionarios, :faixa_clientes,
-                        cast(:areas_atuacao as text[]), cast(:sistemas as text[]), now(), :pulado)
+                        cast(:areas_atuacao as text[]), cast(:sistemas as text[]), cast(:orgaos as text[]), now(), :pulado)
                 returning id
                 """
             ),
@@ -132,6 +132,7 @@ def criar_escritorio_para(usuario_id: str, dados: dict[str, Any]) -> dict[str, A
                 "faixa_clientes": dados["faixa_clientes"],
                 "areas_atuacao": list(dados["areas_atuacao"]),
                 "sistemas": list(dados["sistemas"]),
+                "orgaos": list(dados.get("orgaos") or []),
                 "pulado": dados["pulado"],
             },
         ).scalar_one()
@@ -176,7 +177,8 @@ def atualizar_escritorio(escritorio_id: str, dados: dict[str, Any]) -> None:
                    set nome = :nome, cnpj = :cnpj, uf = :uf,
                        faixa_advogados = :faixa_advogados, faixa_funcionarios = :faixa_funcionarios,
                        faixa_clientes = :faixa_clientes,
-                       areas_atuacao = cast(:areas_atuacao as text[]), sistemas = cast(:sistemas as text[])
+                       areas_atuacao = cast(:areas_atuacao as text[]), sistemas = cast(:sistemas as text[]),
+                       orgaos = cast(:orgaos as text[])
                  where id = cast(:id as uuid)
                 """
             ),
@@ -190,6 +192,7 @@ def atualizar_escritorio(escritorio_id: str, dados: dict[str, Any]) -> None:
                 "faixa_clientes": dados["faixa_clientes"],
                 "areas_atuacao": list(dados["areas_atuacao"]),
                 "sistemas": list(dados["sistemas"]),
+                "orgaos": list(dados.get("orgaos") or []),
             },
         )
 

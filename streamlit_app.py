@@ -3208,9 +3208,17 @@ def show_profile_dialog() -> None:
         areas = st.pills("Áreas de atuação", onboarding.AREAS_ATUACAO, selection_mode="multi",
                          default=[a for a in (perfil.get("escritorio_areas") or []) if a in onboarding.AREAS_ATUACAO],
                          disabled=not admin)
-        sistemas = st.pills("Sistemas que vocês usam", list(onboarding.SISTEMAS), selection_mode="multi",
+        sistemas = st.pills("Sistemas do dia a dia", list(onboarding.SISTEMAS), selection_mode="multi",
                             format_func=onboarding.SISTEMAS.get, disabled=not admin,
                             default=[s for s in (perfil.get("escritorio_sistemas") or []) if s in onboarding.SISTEMAS])
+        _orgaos_salvos = list(perfil.get("escritorio_orgaos") or [])
+        orgaos = st.multiselect(
+            "Tribunais e órgãos onde vocês têm processos",
+            list(dict.fromkeys([*onboarding.ORGAOS_SUGERIDOS, *_orgaos_salvos])),  # inclui os digitados à mão
+            default=_orgaos_salvos, accept_new_options=True, max_selections=onboarding.MAX_ORGAOS,
+            placeholder="Ex.: TJSP, TRT-2, TCU, Receita Federal", disabled=not admin,
+            help="Digite para buscar. Se não estiver na lista, escreva o nome e tecle Enter.",
+        )
 
         st.markdown('<div class="eyebrow" style="margin-top:.8rem">VOCÊ</div>', unsafe_allow_html=True)
         usuario = st.text_input("Nome do Usuário", value=profile.get("usuario", ""), placeholder="Ex.: Dra. Maria Silva")
@@ -3230,7 +3238,7 @@ def show_profile_dialog() -> None:
     dados = onboarding.DadosOnboarding(
         nome_escritorio=nome, nome_usuario=usuario, cargo=cargo, uf=uf, cnpj=cnpj,
         oab_numero=oab_numero, oab_uf=oab_uf, areas_atuacao=list(areas or []), sistemas=list(sistemas or []),
-        **escolhas_faixa,
+        orgaos=list(orgaos or []), **escolhas_faixa,
     )
     problemas = dados.problemas()
     if not nome.strip():
@@ -3359,7 +3367,9 @@ def show_equipe_dialog() -> None:
 # ---------------------------------------------------------------------------
 
 # Prioridade escolhida no onboarding -> passo que vai para o topo da lista.
-_PASSO_DA_PRIORIDADE = {"monitoramento": "processo", "painel": "processo", "acessos": "acessos", "emails": "gmail"}
+_PASSO_DA_PRIORIDADE = {"carteira": "processo", "acessos": "acessos", "monitoramento": "processo",
+                        "painel": "processo", "alertas": "gmail", "comprovante": "processo",
+                        "emails": "gmail"}  # "emails": opção antiga, de perfis já salvos
 
 
 def _resumo_equipe(perfil: dict) -> dict:
@@ -3382,7 +3392,7 @@ def _primeiros_passos(perfil: dict) -> list[dict]:
     if admin:
         completo = bool(perfil.get("faixa_advogados") and perfil.get("escritorio_areas"))
         passos.append({"chave": "perfil", "titulo": "Completar o perfil do escritório",
-                       "texto": "Porte, áreas de atuação e sistemas que vocês usam.", "feito": completo,
+                       "texto": "Porte, áreas de atuação, sistemas, tribunais e órgãos.", "feito": completo,
                        "acao": "perfil"})
     else:
         passos.append({"chave": "perfil", "titulo": "Completar o seu perfil",
@@ -3406,8 +3416,8 @@ def _primeiros_passos(perfil: dict) -> list[dict]:
                    "texto": "Senhas e contas ficam criptografadas.",
                    "feito": any(item.get("valor") for item in st.session_state.get("auth_credenciais") or []),
                    "acao": "Autenticações"})
-    passos.append({"chave": "gmail", "titulo": "Conectar o Gmail para avisar clientes",
-                   "texto": "Envie pedidos e avisos direto pelo app.",
+    passos.append({"chave": "gmail", "titulo": "Conectar o Gmail para pedir novos links",
+                   "texto": "Envie os pedidos de renovação de links direto pelo app.",
                    "feito": bool((st.session_state.get("email_sender_config") or {}).get("oauth_account")),
                    "acao": "Autenticações"})
     if admin:

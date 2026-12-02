@@ -631,16 +631,18 @@ _ETAPAS_ONB = (
     ("Atuação", "Em que vocês atuam?",
      "Áreas e estado principal. CNPJ e OAB são opcionais."),
     ("Rotina", "Como é o dia a dia de vocês?",
-     "Os sistemas que vocês usam e o que resolver primeiro."),
+     "Os sistemas do dia a dia, onde estão os processos e o que resolver primeiro."),
     ("Equipe", "Quem mais trabalha com você?",
      "Convide colegas para usar o gestorjus no mesmo escritório. Dá para fazer isso depois."),
 )
 
 _ICONES_PRIORIDADE = {
+    "carteira": ":material/folder_open:",
+    "acessos": ":material/key:",
     "monitoramento": ":material/gavel:",
     "painel": ":material/space_dashboard:",
-    "acessos": ":material/key:",
-    "emails": ":material/mail:",
+    "alertas": ":material/notifications_active:",
+    "comprovante": ":material/task_alt:",
 }
 
 
@@ -659,6 +661,7 @@ def _dados_onboarding(usuario: dict) -> onboarding.DadosOnboarding:
         oab_numero=ss.get("onb_oab_numero") or "",
         oab_uf=ss.get("onb_oab_uf"),
         sistemas=list(ss.get("onb_sistemas") or []),
+        orgaos=list(ss.get("onb_orgaos") or []),
         prioridade=ss.get("onb_prioridade"),
         convites=ss.get("onb_convites") or "",
     )
@@ -788,8 +791,13 @@ def _etapa_onb_atuacao(dados: onboarding.DadosOnboarding, djen_ativo: bool) -> N
 
 
 def _etapa_onb_rotina(dados: onboarding.DadosOnboarding) -> None:
-    _rotulo("Sistemas que vocês usam", bool(dados.sistemas), dica="Escolha quantos quiser.")
+    _rotulo("Quais sistemas fazem parte do seu dia a dia?", bool(dados.sistemas), dica="Escolha quantos quiser.")
     _escolha("onb_sistemas", onboarding.SISTEMAS, multipla=True)
+    _rotulo("Em quais tribunais e órgãos vocês têm processos?", bool(dados.orgaos),
+            dica="Digite para buscar. Se não estiver na lista, escreva o nome e tecle Enter.")
+    st.multiselect("Tribunais e órgãos", onboarding.ORGAOS_SUGERIDOS, key="onb_orgaos",
+                   placeholder="Ex.: TJSP, TRT-2, TCU, Receita Federal", accept_new_options=True,
+                   max_selections=onboarding.MAX_ORGAOS, label_visibility="collapsed", persist_state="session")
     _rotulo("O que você quer resolver primeiro?", dados.prioridade is not None)
     _escolha("onb_prioridade", onboarding.PRIORIDADES, icones=_ICONES_PRIORIDADE)
 

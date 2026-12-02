@@ -27,13 +27,13 @@ def test_nome_padrao_quando_pula_sem_nome():
 def test_progresso_conta_so_os_campos_principais():
     assert DadosOnboarding().progresso() == 0
     dados = DadosOnboarding(nome_escritorio="Silva Advogados", nome_usuario="Ana", areas_atuacao=["Cível"])
-    assert dados.progresso() == pytest.approx(3 / 10)
+    assert dados.progresso() == pytest.approx(3 / 11)
     # CNPJ, OAB e convites são extras: não mudam a barra.
     dados.cnpj, dados.oab_numero, dados.oab_uf = "11222333000181", "12345", "DF"
     dados.convites = "maria@exemplo.com"
-    assert dados.progresso() == pytest.approx(3 / 10)
+    assert dados.progresso() == pytest.approx(3 / 11)
     dados.sistemas = ["sei"]
-    assert dados.progresso() == pytest.approx(4 / 10)
+    assert dados.progresso() == pytest.approx(4 / 11)
 
 
 def test_campos_vazios_nunca_sao_problema():
@@ -68,6 +68,7 @@ def test_para_salvar_limpa_os_valores():
         "oab_numero": "12345",
         "oab_uf": "DF",
         "sistemas": ["pje", "sei"],  # ordem da lista e só sistemas conhecidos
+        "orgaos": [],
         "prioridade": "monitoramento",
         "convites": ["maria@exemplo.com", "joao@exemplo.com.br"],
         "pulado": False,
@@ -104,3 +105,15 @@ def test_pular_com_dados_invalidos_nao_trava():
 def test_toda_prioridade_leva_a_um_modulo_do_app():
     modulos = {"Painel Geral", "Monitoramento", "Cadastro", "Links e E-mails", "Autenticações", "Tutorial"}
     assert {modulo for _, modulo in onboarding.PRIORIDADES.values()} <= modulos
+
+
+def test_orgaos_aceitam_texto_livre_sem_repetir():
+    dados = DadosOnboarding(orgaos=["TJSP", "  tjsp ", "TCU", "", "Tribunal  de Contas do Município X"])
+    assert dados.para_salvar(pulado=False)["orgaos"] == ["TJSP", "TCU", "Tribunal de Contas do Município X"]
+    assert len(onboarding.limpar_orgaos([f"Órgão {i}" for i in range(onboarding.MAX_ORGAOS + 5)])) == onboarding.MAX_ORGAOS
+    assert len(onboarding.limpar_orgaos(["x" * 500])[0]) == onboarding.MAX_TAMANHO_ORGAO
+
+
+def test_lista_de_orgaos_sem_repetidos():
+    assert len(onboarding.ORGAOS_SUGERIDOS) == len(set(onboarding.ORGAOS_SUGERIDOS))
+    assert {"TJSP", "TJDFT", "TRF-6 (MG)", "TRT-24 (MS)", "TCU", "TCDF", "TCE-SP"} <= set(onboarding.ORGAOS_SUGERIDOS)
