@@ -327,6 +327,25 @@ def remover_membro(escritorio_id: str, usuario_id: str) -> None:
         )
 
 
+class SoAdministrador(RuntimeError):
+    """Só quem administra o escritório pode excluí-lo."""
+
+
+def excluir_conta(usuario_id: str, excluir_escritorio: bool = False) -> None:
+    """Apaga a conta da pessoa e o que é só dela. Com `excluir_escritorio`, apaga também o escritório
+    com todos os dados; os colegas continuam com conta, sem escritório. Tudo ou nada."""
+    with engine().begin() as conn:
+        perfil = conn.execute(
+            text("select escritorio_id, papel from public.perfis where id = cast(:id as uuid)"), {"id": usuario_id}
+        ).mappings().first()
+        if excluir_escritorio:
+            if not perfil or perfil["papel"] != "admin" or not perfil["escritorio_id"]:
+                raise SoAdministrador(usuario_id)
+            conn.execute(text("delete from public.escritorios where id = :id"), {"id": perfil["escritorio_id"]})
+        conn.execute(text("delete from public.estado_app where dono = :id"), {"id": usuario_id})
+        conn.execute(text("delete from auth.users where id = cast(:id as uuid)"), {"id": usuario_id})  # leva o perfil
+
+
 # --------------------------------------------------------------------------- estado do app
 
 def carregar_estado(escritorio_id: str, donos: Iterable[str]) -> list[dict[str, Any]]:

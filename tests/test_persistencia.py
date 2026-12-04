@@ -44,5 +44,5 @@ def test_cifrar_e_decifrar(monkeypatch):
 
 
 def test_chaves_sensiveis_sao_do_conjunto_cifrado():
-    assert {"auth_credenciais", "email_sender_config"} <= persistencia.CHAVES_CIFRADAS
+    assert "email_sender_config" in persistencia.CHAVES_CIFRADAS
     assert "email_sender_config" in persistencia.CHAVES_USUARIO  # token do Gmail é pessoal

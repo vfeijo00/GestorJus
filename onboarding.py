@@ -102,12 +102,11 @@ UFS = (
 )
 
 # O que a pessoa quer resolver primeiro -> (texto, módulo do app onde ela começa). Uma opção por
-# etapa da jornada principal (cadastrar a carteira, configurar os acessos, obter os dados, consultar
-# o painel, responder aos alertas, comprovar as consultas), na mesma ordem, para não puxar a escolha:
+# etapa da jornada principal (cadastrar a carteira, obter os dados, consultar o painel,
+# responder aos alertas, comprovar as consultas), na mesma ordem, para não puxar a escolha:
 # a resposta indica onde está o maior gargalo do escritório hoje.
 PRIORIDADES = {
     "carteira": ("Reunir os processos num só lugar", "Cadastro"),
-    "acessos": ("Organizar senhas e certificados", "Autenticações"),
     "monitoramento": ("Acompanhar processos e publicações", "Monitoramento"),
     "painel": ("Visualizar tudo num painel", "Painel Geral"),
     "alertas": ("Não deixar links de acesso vencerem", "Links e E-mails"),

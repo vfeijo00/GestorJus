@@ -122,6 +122,18 @@ por baixo, ele some e o desenho se desfaz, pronto para tocar de novo. No celular
 coluna e os cartões sobem 24px. Os desenhos ficam em `_TRACOS` (`site_publico.py`), em `viewBox`
 320 × 200; um desenho novo segue o mesmo traço de 1.7 com pontas arredondadas.
 
+**Sino de avisos** (app). Retângulo de linha fina no alto à direita, com a quantidade de avisos. Aberto, fica
+chumbo como o item selecionado do menu, e a lista desce presa a ele. Sem círculo e sem sombra.
+
+**Texto no meio da altura.** Em botões, itens e cartões, o conteúdo fica centralizado na vertical. As regras que
+garantem isso ficam em "Texto no meio da altura", no CSS de `streamlit_app.py`.
+
+**Tutoriais animados** (aba Ajuda do app). Cada tarefa é uma cena: uma miniatura do app no mesmo traço
+fino dos cartões, que se desenha enquanto um cursor clica e preenche. Ao lado, os passos em texto, com o
+atual em destaque e uma linha verde-oliva que mostra o tempo. As cenas ficam em `tutoriais.py` (palco de
+640 × 384); o player, em `assets/tutorial.js` e `assets/tutorial.css`. Se um botão ou campo do app mudar de
+nome ou de lugar, atualize a cena.
+
 **Formulário de contato** (rodapé do site, ainda sem envio). Campos só com a linha de baixo, rótulo
 pequeno em cima (com * nos obrigatórios), em duas colunas; "Plano de interesse" (uma lista de
 escolha com setinha clara) e a mensagem ocupam a largura toda. Embaixo ficam "*Campos obrigatórios"

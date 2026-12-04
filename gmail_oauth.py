@@ -7,8 +7,11 @@ o fluxo fica guardado aqui no servidor, indexado pelo `state`, com o usuário e 
 que pediram a conexão. Na volta, o app troca o código pelo token, grava no banco para esse
 usuário e deixa o resultado aqui para a aba original buscar.
 
-Escopos: o envio (`gmail.send`) sempre. A leitura da caixa (`gmail.readonly`, usada só pelo
-push do TCU) só quando o usuário pede. É um escopo "restrito" do Google, que exige uma
+Duas etapas, cada uma com a sua ida ao Google:
+- conectar a conta: só identifica o e-mail (openid + e-mail), sem nenhuma permissão no Gmail;
+- ativar o envio automático: pede o envio (`gmail.send`) e, se o usuário quiser, a leitura da
+  caixa (`gmail.readonly`, usada só pelo push do TCU).
+A leitura É um escopo "restrito" do Google, que exige uma
 avaliação de segurança paga para o app sair do modo de teste.
 """
 
@@ -46,6 +49,7 @@ class ErroGmail(Exception):
 class _Fluxo:
     verificador: str
     escopos: list[str]
+    envio: bool
     endereco_retorno: str
     escritorio_id: str
     usuario_id: str
@@ -57,7 +61,7 @@ class _Fluxo:
 class Conexao:
     escritorio_id: str
     usuario_id: str
-    config: dict  # campos de email_sender_config: oauth_account (JSON do token) e conta (e-mail)
+    config: dict  # campos de email_sender_config: conta (e-mail) e, no envio, oauth_account (token)
 
 
 _fluxos: dict[str, _Fluxo] = {}
@@ -74,7 +78,9 @@ def endereco_retorno(endereco_app: str) -> str:
     return endereco_app.rstrip("/")
 
 
-def escopos_pedidos(ler_caixa: bool) -> list[str]:
+def escopos_pedidos(envio: bool = True, ler_caixa: bool = False) -> list[str]:
+    if not envio:
+        return list(ESCOPOS_IDENTIDADE)
     return [*ESCOPOS_IDENTIDADE, ESCOPO_ENVIO, *([ESCOPO_LEITURA] if ler_caixa else [])]
 
 
@@ -106,21 +112,25 @@ def _limpar_expirados(agora: float) -> None:
             del _fluxos[chave]
 
 
-def iniciar(endereco_app: str, escritorio_id: str, usuario_id: str, *, ler_caixa: bool = False,
-            email_sugerido: Optional[str] = None) -> tuple[str, str]:
-    """Prepara uma conexão e devolve (URL do consentimento do Google, state do fluxo)."""
-    escopos = escopos_pedidos(ler_caixa)
+def iniciar(endereco_app: str, escritorio_id: str, usuario_id: str, *, envio: bool = True,
+            ler_caixa: bool = False, email_sugerido: Optional[str] = None) -> tuple[str, str]:
+    """Prepara uma ida ao Google e devolve (URL do consentimento, state do fluxo).
+    envio=False só conecta a conta; envio=True pede a permissão de enviar e-mails."""
+    escopos = escopos_pedidos(envio, ler_caixa)
     retorno = endereco_retorno(endereco_app)
     flow = _flow(escopos, retorno)
     state = PREFIXO_STATE + secrets.token_urlsafe(16)
-    opcoes = {"access_type": "offline", "prompt": "consent", "state": state}
+    if envio:  # token permanente, para enviar mesmo sem a pessoa estar no app
+        opcoes = {"access_type": "offline", "prompt": "consent", "state": state}
+    else:  # só o e-mail da conta: nada fica guardado além dele
+        opcoes = {"access_type": "online", "prompt": "select_account", "state": state}
     if email_sugerido:
         opcoes["login_hint"] = email_sugerido
     url, _ = flow.authorization_url(**opcoes)
     agora = time.time()
     with _trava:
         _limpar_expirados(agora)
-        _fluxos[state] = _Fluxo(flow.code_verifier, escopos, retorno, escritorio_id, usuario_id,
+        _fluxos[state] = _Fluxo(flow.code_verifier, escopos, envio, retorno, escritorio_id, usuario_id,
                                 agora + VALIDADE_FLUXO_SEGUNDOS)
     return url, state
 
@@ -141,7 +151,7 @@ def concluir(state: str, codigo: str) -> Conexao:
     with _trava:
         fluxo = _fluxos.get(state)
     if fluxo is None or fluxo.expira_em <= time.time():
-        raise ErroGmail("A conexão expirou. Volte ao gestorjus e clique em “Conectar com Google” de novo.")
+        raise ErroGmail("A conexão expirou. Volte ao gestorjus e tente de novo em Autenticações.")
     if fluxo.resultado is not None:
         raise ErroGmail("Esta conexão já foi concluída. Pode fechar esta aba.")
 
@@ -155,6 +165,15 @@ def concluir(state: str, codigo: str) -> Conexao:
         raise ErroGmail(f"O Google não confirmou a conexão: {exc}") from exc
 
     creds = flow.credentials
+    conta = _email_do_id_token(creds.id_token)
+    if not fluxo.envio:
+        if not conta:
+            raise ErroGmail("O Google não informou o e-mail da conta. Tente de novo.")
+        config = {"conta": conta}
+        with _trava:
+            fluxo.resultado = config
+        return Conexao(fluxo.escritorio_id, fluxo.usuario_id, config)
+
     concedidos = list(creds.granted_scopes or fluxo.escopos)
     if ESCOPO_ENVIO not in concedidos:
         raise ErroGmail("A permissão de enviar e-mails não foi marcada na tela do Google. Conecte de novo "
@@ -166,7 +185,7 @@ def concluir(state: str, codigo: str) -> Conexao:
     conexao = Conexao(
         escritorio_id=fluxo.escritorio_id,
         usuario_id=fluxo.usuario_id,
-        config={"oauth_account": json.dumps(token), "conta": _email_do_id_token(creds.id_token)},
+        config={"oauth_account": json.dumps(token), "conta": conta},
     )
     with _trava:
         fluxo.resultado = conexao.config

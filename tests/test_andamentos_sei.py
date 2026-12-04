@@ -1,0 +1,46 @@
+from datetime import date
+
+import andamentos_sei
+import persistencia
+
+COLADO = (
+    "Lista de Andamentos (3 registros):\r\n"
+    "Data/Hora\tUnidade\tDescrição\r\n"
+    "02/12/2026 15:21\tSEJUS/GAB\tProcesso recebido na unidade\r\n"
+    "02/12/2026 09:05\tSEJUS/GAB\tProcesso remetido pela unidade\nSEJUS/PROTOCOLO\r\n"
+    "01/12/2026 10:30\tSEJUS/PROTOCOLO\tProcesso público gerado\r\n"
+    "\r\nRodapé do portal"
+)
+
+
+def test_le_a_tabela_copiada_do_sei():
+    andamentos = andamentos_sei.ler_andamentos(COLADO)
+    assert [(a["data"], a["hora"], a["unidade"], a["descricao"]) for a in andamentos] == [
+        (date(2026, 12, 2), "15:21", "SEJUS/GAB", "Processo recebido na unidade"),
+        (date(2026, 12, 2), "09:05", "SEJUS/GAB", "Processo remetido pela unidade SEJUS/PROTOCOLO"),
+        (date(2026, 12, 1), "10:30", "SEJUS/PROTOCOLO", "Processo público gerado"),
+    ]
+
+
+def test_le_linha_digitada_e_ignora_o_que_nao_e_andamento():
+    assert andamentos_sei.ler_andamentos("01/12/2026 10:30 - Juntada de petição")[0]["descricao"] == "Juntada de petição"
+    assert andamentos_sei.ler_andamentos("12345\tDespacho\t01/12/2026\nqualquer texto") == []
+    assert andamentos_sei.ler_andamentos("99/99/2026 10:30\tX\tY") == []
+
+
+def test_importar_nao_repete_e_sobrevive_ao_banco():
+    processo = {"number": "1", "org": "SEJUS", "movements": [], "last_query": None}
+    assert andamentos_sei.importar(processo, COLADO) == (3, 3)
+    processo = persistencia.desserializar(persistencia.serializar(processo))
+    assert andamentos_sei.importar(processo, COLADO + "\n\n03/12/2026 08:00\tGAB\tDespacho") == (4, 1)
+    assert processo["movements"][0]["descricao"] == "Despacho"  # mais recente primeiro
+    assert andamentos_sei.importar({"movements": []}, "nada") == (0, 0)
+
+
+def test_campos_do_aviso_trazem_as_ultimas_movimentacoes():
+    processo = {"number": "00400-1/2026", "org": "SEJUS", "movements": []}
+    andamentos_sei.importar(processo, COLADO)
+    campos = andamentos_sei.campos_aviso(processo)
+    assert campos["processo"] == "00400-1/2026"
+    assert campos["movimentacoes"].startswith("- 02/12/2026 – SEJUS/GAB: Processo recebido na unidade")
+    assert campos["ultima"] == "02/12/2026 – SEJUS/GAB: Processo recebido na unidade"

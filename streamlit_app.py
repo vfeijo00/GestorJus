@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import copy
 import functools
 import html
 import json
@@ -64,11 +63,17 @@ CONECTOR_DESATIVADO_MSG = "Conector desativado nesta versão."
 
 from comunica_client import ComunicaClient, ComunicaError  # noqa: E402
 from datajud_client import DataJudClient, DataJudConfigError, DataJudError, NumeroProcessoCNJ  # noqa: E402
+import ajuda  # noqa: E402
+import andamentos_sei  # noqa: E402
+import autenticacao  # noqa: E402
 import db  # noqa: E402
+import exportacao  # noqa: E402
 import gmail_oauth  # noqa: E402
+import modelos_email  # noqa: E402
 import persistencia  # noqa: E402
 import onboarding  # noqa: E402
 import telas_acesso  # noqa: E402
+import tutoriais  # noqa: E402
 import identidade  # noqa: E402
 
 logger = logging.getLogger(__name__)
@@ -209,61 +214,37 @@ st.markdown(
     [data-testid="stLayoutWrapper"]:has(> [class*="st-key-global_alerts_panel"]) {
         display:contents !important;
     }
-    /* Bell button: standalone, always visible, fixed top-right — independent of the balloon */
+    /* Sino: retângulo de linha fina, com a quantidade de avisos. Aberto, fica cheio como o item do menu. */
     div[class*="st-key-alerts_bell_button"] {
         position:fixed !important; top:1.3rem; right:2rem; z-index:80; width:auto !important;
     }
     div[class*="st-key-alerts_bell_button"] button {
-        width:36px; height:36px; padding:0; display:flex; align-items:center; justify-content:center;
-        border-radius:50%; border:none; background:var(--surface); box-shadow:var(--shadow-md);
+        height:36px; min-height:0; padding:0 .75rem; border-radius:0; box-shadow:none;
+        border:1px solid var(--line-strong); background:var(--paper); color:var(--ink);
     }
-    div[class*="st-key-alerts_bell_button"] button:hover { background:var(--mint); }
-    div[class*="st-key-alerts_bell_button"] button span[data-testid="stIconMaterial"] { color:var(--ink) !important; font-size:18px !important; }
-    /* Balloon: only rendered while expanded, floats just below the bell */
+    div[class*="st-key-alerts_bell_button"] button:hover { border-color:var(--teal); background:var(--paper); }
+    div[class*="st-key-alerts_bell_button"] button[kind="primary"] { background:var(--ink); border-color:var(--ink); color:var(--paper); }
+    div[class*="st-key-alerts_bell_button"] button p { font:400 13px/1 var(--gj-sans) !important; color:inherit !important; }
+    div[class*="st-key-alerts_bell_button"] button span[data-testid="stIconMaterial"] { color:inherit !important; font-size:18px !important; }
+    /* Lista de avisos: só existe aberta, presa embaixo do sino */
     div[class*="st-key-global_alerts_panel"] {
-        position:fixed !important; top:3.6rem; right:2rem; width:360px;
-        z-index:70; background:var(--paper); border:none; border-radius:0; box-shadow:var(--shadow-md); padding:0;
+        position:fixed !important; top:calc(1.3rem + 35px); right:2rem; width:340px; gap:0 !important;
+        z-index:70; background:var(--surface); border:1px solid var(--line-strong);
     }
-    /* Fixed max-height with internal scroll so lower links stay reachable */
-    div[class*="st-key-alerts_panel_body"] {
-        padding:.5rem 0 .3rem; max-height:380px; overflow-y:auto;
-    }
-    @keyframes alertItemFadeIn { from { opacity:0; transform:translateY(4px); } to { opacity:1; transform:translateY(0); } }
-    .alert-section-title, .alert-item {
-        opacity:0; animation:alertItemFadeIn .3s ease forwards;
-    }
-    .alert-section-title {
-        color:var(--faint); font:500 10px Inter; letter-spacing:1px; text-transform:uppercase;
-        padding:.6rem 1.1rem .3rem;
-    }
-    .alert-item {
-        display:flex; align-items:baseline; gap:.55rem; padding:.4rem 1.1rem .4rem 1.5rem;
-        color:var(--ink); font:13.5px/1.5 Inter; position:relative;
-    }
-    .alert-item::before {
-        content:""; position:absolute; left:1.15rem; top:.75rem; width:7px; height:7px;
-    }
-    .alert-item.vencido::before { background:var(--coral); }
-    .alert-item.vencendo::before { background:var(--yellow); }
-    div[class*="st-key-alerts_panel_footer"] {
-        padding:.75rem 1.1rem .85rem; border-top:1px solid var(--line);
-    }
-    /* "Solicitar novo link" button: discreet, negative/outline scheme using the palette accent */
-    div[class*="st-key-alerts_panel_footer"] button {
-        background:transparent !important; border:1px solid var(--teal) !important; border-radius:0 !important;
-        color:var(--teal-dark) !important; box-shadow:none !important; font-weight:700;
-    }
-    div[class*="st-key-alerts_panel_footer"] button p { color:inherit !important; }
-    div[class*="st-key-alerts_panel_footer"] button:hover:not(:disabled) {
-        background:var(--teal) !important; color:#fff !important; transform:none;
-    }
-    div[class*="st-key-alerts_panel_footer"] button:disabled { opacity:.45; }
+    .alertas { max-height:380px; overflow-y:auto; padding:.4rem 1.1rem 1rem; }
+    .alertas h4 { margin:.8rem 0 .2rem; padding:0; font:italic 500 16px/1.2 var(--gj-serifa); color:var(--teal); }
+    .alertas div { display:flex; align-items:center; gap:.7rem; padding:.55rem 0; border-top:1px solid var(--line);
+        font:400 13.5px/1.3 var(--gj-sans); color:var(--ink); }
+    .alertas div::before { content:""; flex:none; width:7px; height:7px; background:var(--yellow); }
+    .alertas div.vencido::before { background:var(--coral); }
+    .alertas span { margin-left:auto; color:var(--muted); font-size:12.5px; white-space:nowrap; }
+    div[class*="st-key-alerts_panel_footer"] { padding:.9rem 1.1rem; border-top:1px solid var(--line); }
 
     /* Compact send-options row below each (collapsed) process card in "Solicitar novo link" */
-    div[class*="st-key-solicitar_send_options_"] { margin:-.4rem 0 .5rem; }
+    div[class*="st-key-solicitar_send_options_"] { margin:0 0 .5rem; }
     div[class*="st-key-solicitar_send_options_"] [data-testid="stHorizontalBlock"] { gap:.3rem !important; }
     div[class*="st-key-solicitar_send_options_"] a[data-testid^="stBaseLinkButton"] {
-        min-height:0 !important; height:22px !important; padding:0 .35rem !important;
+        min-height:0 !important; height:32px !important; padding:0 .35rem !important;
     }
     div[class*="st-key-solicitar_send_options_"] a[data-testid^="stBaseLinkButton"] p { font-size:10px !important; margin:0 !important; }
 
@@ -350,6 +331,11 @@ st.markdown(
     .pp-item.feito .pp-titulo { color:var(--faint); text-decoration:line-through; text-decoration-color:var(--line-strong); }
     .pp-item.feito .pp-texto { display:none; }
     [class*="st-key-pp_item_"] button { white-space:nowrap; }
+
+    [class*="st-key-config_paleta_"] { justify-content:space-between; border-bottom:1px solid var(--line); padding-bottom:.6rem; }
+    .paleta { display:flex; align-items:center; gap:.35rem; }
+    .paleta i { width:22px; height:22px; border:1px solid var(--line-strong); }
+    .paleta span { margin-left:.6rem; }
     @keyframes pp-subir { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
 
     [data-testid="stButtonGroup"] button[data-selected="true"] { background:var(--mint) !important;
@@ -505,7 +491,7 @@ st.markdown(
     .stLinkButton > a[disabled], .stLinkButton > a[aria-disabled="true"] {
         background:var(--btn-primary); border-color:var(--btn-primary); color:var(--on-btn-primary) !important; opacity:.5; pointer-events:none;
     }
-    div[data-testid="stForm"] { border:1px dashed var(--line-strong); border-radius:8px; padding:1.1rem 1.1rem .3rem; background:var(--surface); }
+    div[data-testid="stForm"] { border:1px dashed var(--line-strong); border-radius:8px; padding:1.1rem; background:var(--surface); }
     .stTextInput input, .stSelectbox [data-baseweb="select"] { border-radius:7px !important; }
     .stTextInput input:focus { border-color:var(--teal) !important; box-shadow:0 0 0 1px var(--teal) !important; }
 
@@ -553,8 +539,9 @@ st.markdown(
 
     /* Rótulos */
     .eyebrow { font:400 11px/1.4 var(--gj-sans); letter-spacing:.08em; color:var(--teal); }
+    [data-testid="stMarkdownContainer"] > .eyebrow:only-child { margin-bottom:.45rem; }
     .rotulo-pagina { font:italic 500 19px/1.2 var(--gj-serifa); color:var(--teal); margin-bottom:.1rem; }
-    .metric-label, .flat-table th, .painel-row-th, .alert-section-title { font-weight:400 !important; letter-spacing:.08em; }
+    .metric-label, .flat-table th, .painel-row-th { font-weight:400 !important; letter-spacing:.08em; }
 
     /* Títulos em serifa fina, como no site */
     .hero h1, .welcome-screen h1 { font:200 clamp(36px,4.2vw,60px)/1.05 var(--gj-serifa); letter-spacing:-.015em;
@@ -586,10 +573,21 @@ st.markdown(
     /* Botões: retângulo, caixa alta pequena (como no site) */
     .stButton > button, .stFormSubmitButton > button, .stLinkButton > a, .stDownloadButton > button {
         border-radius:0 !important; box-shadow:none !important; }
-    .stButton > button p, .stFormSubmitButton > button p, .stLinkButton > a p, .stDownloadButton > button p {
+    .stButton > button p, .stFormSubmitButton > button p, .stLinkButton a p, .stDownloadButton > button p {
         font:400 12.5px/1.2 var(--gj-sans) !important; letter-spacing:.07em; text-transform:uppercase; }
     .stButton > button:hover, .stFormSubmitButton > button:hover, .stLinkButton > a:hover { transform:none !important; }
     .stButton > button[kind="tertiary"] p { font-size:14px !important; letter-spacing:0; text-transform:none; }
+
+    /* Texto no meio da altura. O <p> dos botões é inline numa linha mais alta que ele, e o Markdown tem
+       margem de baixo negativa, que só serve a parágrafos: os dois empurravam o texto para baixo. */
+    button [data-testid="stMarkdownContainer"] p, a[data-testid^="stBaseLinkButton"] [data-testid="stMarkdownContainer"] p {
+        display:block; margin:0; }
+    [data-testid="stHorizontalBlock"]:not(:has(> [data-testid="stColumn"])) [data-testid="stMarkdownContainer"]:has(> div:last-child) {
+        margin-bottom:0; }
+
+    .email-previa { white-space:pre-wrap; border:1px solid var(--line); background:var(--surface); padding:.9rem 1rem;
+        font:300 14px/1.5 var(--gj-sans); color:var(--ink); }
+    .email-previa b { display:block; font-weight:500; padding-bottom:.6rem; margin-bottom:.6rem; border-bottom:1px solid var(--line); }
 
     /* Abas: só um traço embaixo da selecionada */
     .stTabs [data-baseweb="tab"] { border-radius:0; background:transparent; }
@@ -602,6 +600,20 @@ st.markdown(
     [role="dialog"] { border-radius:2px !important; }
     [role="dialog"] h2, [role="dialog"] h2 p { font-family:var(--gj-serifa) !important; font-weight:300 !important;
         font-size:30px !important; line-height:1.1 !important; letter-spacing:-.01em; }
+    .gj-google { display:inline-flex; align-items:center; gap:.65rem; min-height:2.5rem;
+        padding:.45rem 1rem; box-sizing:border-box; background:var(--surface);
+        border:1px solid var(--line-strong); color:var(--ink) !important; font:400 14px/1.2 var(--gj-sans);
+        text-decoration:none !important; transition:border-color .15s; }
+    a.gj-google:hover { border-color:var(--teal); }
+    a.gj-google:focus-visible { outline:2px solid var(--teal); outline-offset:2px; }
+    a.gj-google.gj-largo { display:flex; justify-content:center; width:100%; }
+    .gj-google svg, .gj-google-conta svg { flex:none; }
+    .gj-google-conta { display:flex; align-items:center; gap:.65rem; color:var(--ink); font:14px Inter; }
+    .gj-google-conta b { font-weight:600; }
+    .gj-google.gj-desligado { opacity:.55; cursor:not-allowed; }
+    .gj-google.gj-desligado em { font:500 11px Inter; font-style:normal; color:var(--muted);
+        text-transform:uppercase; letter-spacing:.6px; }
+    .gj-provedores { display:flex; flex-wrap:wrap; gap:.6rem; margin:.2rem 0 .4rem; }
     </style>
     """,
     unsafe_allow_html=True,
@@ -728,7 +740,7 @@ def _ultima_consulta_row_style(row: pd.Series) -> list[str]:
         match = re.match(r"Há (\d+) dia\(s\)", label)
         if match:
             dias = int(match.group(1))
-            color = "background-color:#fdf6e3" if dias <= 5 else "background-color:#fbe4de"
+            color = "background-color:#fdf6e3" if dias <= st.session_state.prazo_sem_consulta_dias else "background-color:#fbe4de"
     return [color if col == "Última consulta" else "" for col in row.index]
 
 
@@ -839,30 +851,41 @@ def collect_link_alerts() -> list[dict]:
 
 def _prazo_text(alert: dict) -> str:
     dias = alert["dias"]
+    if dias is None:
+        return "sem prazo informado"
     return f"vencido há {abs(dias)} dia(s)" if dias < 0 else f"vence em {dias} dia(s)"
 
 
-def render_email_template(alerts: list[dict]) -> tuple[str, str]:
-    """Renderiza o e-mail padrão para um único processo/link (um alerta)."""
-    profile = st.session_state.firm_profile
-    template = st.session_state.email_template
-    primary = alerts[0]["item"] if alerts else {}
-    context = {
-        "usuario": profile.get("usuario") or "",
-        "escritorio": profile.get("nome") or "",
-        "processo": primary.get("processo") or "Geral",
-        "orgao": primary.get("org") or "",
-        "link": primary.get("link") or "",
-        "validade": primary["validade"].strftime("%d/%m/%Y") if primary.get("validade") else "",
-        "status": _prazo_text(alerts[0]) if alerts else "",
-    }
+def _assinatura() -> dict[str, str]:
+    perfil = st.session_state.firm_profile
+    return {"usuario": perfil.get("usuario") or "", "escritorio": perfil.get("nome") or ""}
 
-    def _fill(text: str) -> str:
-        for key, value in context.items():
-            text = text.replace("{" + key + "}", value)
-        return text
 
-    return _fill(template["assunto"]), _fill(template["corpo"])
+def redigir_pedido_link(modelo: dict, alerta: dict) -> tuple[str, str]:
+    item = alerta["item"]
+    return modelos_email.preencher(modelo, {
+        **_assinatura(),
+        "processo": item.get("processo") or "Geral",
+        "orgao": item.get("org"),
+        "link": item.get("link"),
+        "validade": f"{item['validade']:%d/%m/%Y}" if item.get("validade") else "",
+        "status": _prazo_text(alerta),
+    })
+
+
+def escolher_modelo(lista_chave: str, item: dict, itens: list[dict], chave: str, rotulo: str = "E-mail padrão") -> Optional[dict]:
+    """Escolha de um e-mail da lista. O app lembra o último usado com o item ou com o órgão dele."""
+    modelos = {modelo["nome"]: modelo for modelo in st.session_state[lista_chave]}
+    if st.session_state.get(chave) not in modelos:
+        st.session_state[chave] = modelos_email.lembrado(item, itens, list(modelos))
+    nome = st.selectbox(rotulo, list(modelos), index=None, key=chave, placeholder="Escolha um e-mail da lista")
+    if nome:
+        item["modelo_email"] = nome
+    return modelos.get(nome)
+
+
+def _previa_email(assunto: str, corpo: str) -> None:
+    st.html(f'<div class="email-previa"><b>{html.escape(assunto)}</b>{html.escape(corpo)}</div>')
 
 
 def collect_alert_recipients(alerts: list[dict]) -> list[str]:
@@ -875,35 +898,30 @@ def collect_alert_recipients(alerts: list[dict]) -> list[str]:
     return recipients
 
 
-GMAIL_DOMAINS = {"gmail.com", "googlemail.com"}
-
-
-def is_gmail_address(email: str | None) -> bool:
-    if not email or "@" not in email:
-        return False
-    return email.strip().lower().rsplit("@", 1)[-1] in GMAIL_DOMAINS
-
-
-_LINKS_GMAIL = "_gmail_links"  # {ler_caixa: {"url", "state", "criado_em"}} desta sessão
+_LINKS_GMAIL = "_gmail_links"  # {modo: {"url", "state", "criado_em"}} desta sessão
+_MODOS_GOOGLE = {"conta": {"envio": False}, "envio": {"envio": True},
+                 "envio+leitura": {"envio": True, "ler_caixa": True}}
 _RENOVAR_LINK_GMAIL_SEGUNDOS = 20 * 60  # antes de o fluxo expirar no servidor (30 min)
 
 
-def _link_conectar_gmail(ler_caixa: bool) -> Optional[str]:
-    """URL do consentimento do Google para esta sessão, reaproveitada enquanto o fluxo vale."""
+def _link_conectar_gmail(modo: str) -> Optional[str]:
+    """URL do consentimento do Google para esta sessão, reaproveitada enquanto o fluxo vale.
+    modo: "conta" (só conectar a conta), "envio" ou "envio+leitura" (ativar o envio automático)."""
     links = st.session_state.setdefault(_LINKS_GMAIL, {})
-    link = links.get(ler_caixa)
+    link = links.get(modo)
     if link and time.time() - link["criado_em"] < _RENOVAR_LINK_GMAIL_SEGUNDOS:
         return link["url"]
     perfil = st.session_state.get("_perfil") or {}
     try:
         url, state = gmail_oauth.iniciar(
-            telas_acesso.endereco_app(), perfil["escritorio_id"], perfil["id"], ler_caixa=ler_caixa,
-            email_sugerido=st.session_state.firm_profile.get("email") or None,
+            telas_acesso.endereco_app(), perfil["escritorio_id"], perfil["id"], **_MODOS_GOOGLE[modo],
+            email_sugerido=st.session_state.email_sender_config.get("conta")
+            or (st.session_state.get("_usuario") or {}).get("email") or None,
         )
     except Exception as exc:
         logger.warning("Não foi possível preparar a conexão com o Gmail: %s", exc)
         return None
-    links[ler_caixa] = {"url": url, "state": state, "criado_em": time.time()}
+    links[modo] = {"url": url, "state": state, "criado_em": time.time()}
     return url
 
 
@@ -920,18 +938,125 @@ def _buscar_conexao_gmail_concluida() -> bool:
 
 @st.fragment(run_every=3)
 def _aguardar_conexao_gmail() -> None:
-    """Enquanto a conta não está conectada, confere a cada 3 s se a autorização chegou na outra aba."""
+    """Enquanto há uma ida ao Google em aberto, confere a cada 3 s se a autorização chegou na outra aba."""
+    envio_antes = email_sender_ready()
     if _buscar_conexao_gmail_concluida():
-        st.toast("Conta Google conectada.", icon=":material/check_circle:")
+        st.toast("Envio automático ativado." if email_sender_ready() and not envio_antes
+                 else "Conta Google conectada.", icon=":material/check_circle:")
         st.rerun(scope="app")
-    st.caption("Depois de autorizar no Google, esta página atualiza sozinha.")
+
+
+def desativar_envio_automatico() -> None:
+    """Revoga no Google a permissão de enviar; a conta continua conectada."""
+    gmail_oauth.revogar(st.session_state.email_sender_config.get("oauth_account"))
+    st.session_state.email_sender_config = {**st.session_state.email_sender_config, "oauth_account": None}
 
 
 def desconectar_conta_google() -> None:
-    gmail_oauth.revogar(st.session_state.email_sender_config.get("oauth_account"))
-    st.session_state.email_sender_config = {
-        **st.session_state.email_sender_config, "oauth_account": None, "conta": None,
-    }
+    desativar_envio_automatico()
+    st.session_state.email_sender_config = {**st.session_state.email_sender_config, "conta": None}
+    st.session_state.pop(_LINKS_GMAIL, None)
+
+
+_CHAVE_ENVIO_AUTO = "gj_envio_automatico"  # checkbox "Enviar e-mails automáticos"
+_ABRIR_JANELA_ENVIO = "_gj_abrir_janela_envio"
+
+
+# Logo da Microsoft (quatro quadrados), como nos botões "Entrar com a Microsoft".
+_LOGO_MICROSOFT = (
+    '<svg viewBox="0 0 21 21" width="18" height="18" aria-hidden="true">'
+    '<rect x="1" y="1" width="9" height="9" fill="#F25022"/><rect x="11" y="1" width="9" height="9" fill="#7FBA00"/>'
+    '<rect x="1" y="11" width="9" height="9" fill="#00A4EF"/><rect x="11" y="11" width="9" height="9" fill="#FFB900"/>'
+    "</svg>"
+)
+
+
+def _botao_google(url: Optional[str], rotulo: str, *, largo: bool = False) -> None:
+    """Botão com o "G" do Google. Abre numa aba nova: o Google não aceita autorizar dentro do iframe."""
+    if not url:
+        st.button(rotulo, disabled=True, key=f"gj_google_off_{rotulo}",
+                  help="A conexão com o Google não está disponível no momento.")
+        return
+    classe = "gj-google gj-largo" if largo else "gj-google"
+    st.markdown(
+        f'<a class="{classe}" href="{html.escape(url)}" target="_blank" rel="noopener">'
+        f"{telas_acesso.LOGO_GOOGLE}<span>{html.escape(rotulo)}</span></a>",
+        unsafe_allow_html=True,
+    )
+
+
+def _ao_mudar_envio_automatico() -> None:
+    if st.session_state.get(_CHAVE_ENVIO_AUTO):
+        st.session_state[_ABRIR_JANELA_ENVIO] = True  # a autorização só sai pelo botão da janela
+    else:
+        desativar_envio_automatico()
+
+
+@dialogo("Envio automático de e-mails", on_dismiss="rerun")
+def _janela_envio_automatico() -> None:
+    st.markdown(
+        "O gestorjus envia pela sua conta Google os pedidos de novos links e os avisos de "
+        "movimentação, sem você precisar abrir o e-mail. O Google vai pedir sua autorização. Dá para desativar quando quiser."
+    )
+    ler_caixa = conector_ativo("TCU") and st.checkbox(
+        "Também ler os e-mails de push do TCU", key="gj_envio_ler_caixa",
+        help="Importa as movimentações que o TCU manda por e-mail.",
+    )
+    _botao_google(_link_conectar_gmail("envio+leitura" if ler_caixa else "envio"), "Autorizar no Google", largo=True)
+    st.caption("Depois de autorizar, esta janela fecha sozinha.")
+
+
+def _secao_conta_google() -> None:
+    """Provedor de e-mail: conectar/desconectar a conta Google e ligar o envio automático de e-mails."""
+    if not gmail_oauth.configurado():
+        status("A conexão com o Google ainda não está disponível.", "neutral")
+        return
+    config = st.session_state.email_sender_config
+    conta = config.get("conta")
+    envio_ativo = email_sender_ready()
+
+    if conta or envio_ativo:
+        info_col, botao_col = st.columns([4, 1], vertical_alignment="center")
+        with info_col:
+            st.markdown(
+                f'<div class="gj-google-conta">{telas_acesso.LOGO_GOOGLE}'
+                f"<span>Conectada: <b>{html.escape(conta or 'conta Google')}</b></span></div>",
+                unsafe_allow_html=True,
+            )
+        with botao_col:
+            if st.button("Desconectar", key="gj_google_desconectar", use_container_width=True):
+                desconectar_conta_google()
+                st.rerun()
+    else:
+        url = _link_conectar_gmail("conta")
+        google = (
+            f'<a class="gj-google" href="{html.escape(url)}" target="_blank" rel="noopener">'
+            f"{telas_acesso.LOGO_GOOGLE}<span>Conectar conta Google</span></a>"
+            if url else
+            f'<span class="gj-google gj-desligado">{telas_acesso.LOGO_GOOGLE}<span>Conectar conta Google</span></span>'
+        )
+        st.markdown(
+            f'<div class="gj-provedores">{google}'
+            f'<span class="gj-google gj-desligado" title="Integração com a Microsoft em desenvolvimento.">'
+            f"{_LOGO_MICROSOFT}<span>Conectar conta Microsoft</span><em>em breve</em></span></div>",
+            unsafe_allow_html=True,
+        )
+
+    # A caixa mostra o estado real: se a janela for fechada sem autorizar, volta a ficar desmarcada.
+    st.session_state[_CHAVE_ENVIO_AUTO] = envio_ativo or bool(st.session_state.get(_ABRIR_JANELA_ENVIO))
+    st.checkbox(
+        "Enviar e-mails automáticos", key=_CHAVE_ENVIO_AUTO, on_change=_ao_mudar_envio_automatico,
+        disabled=not (conta or envio_ativo),
+        help="Os pedidos de novos links saem direto pela sua conta Google." if (conta or envio_ativo)
+        else "Conecte a conta Google primeiro.",
+    )
+    if st.session_state.pop(_ABRIR_JANELA_ENVIO, False):
+        _janela_envio_automatico()
+    if envio_ativo and conector_ativo("TCU") and not gmail_pode_ler_caixa():
+        st.caption("Leitura dos e-mails de push do TCU não autorizada. Para ativar, desmarque e marque de novo.")
+
+    if st.session_state.get(_LINKS_GMAIL):  # há uma ida ao Google em aberto (conectar ou autorizar)
+        _aguardar_conexao_gmail()
 
 
 def _processar_retorno_gmail() -> None:
@@ -944,7 +1069,7 @@ def _processar_retorno_gmail() -> None:
     erro = st.query_params.get("error")
     st.query_params.clear()
 
-    st.markdown("### Conexão com o Gmail")
+    st.markdown("### Conexão com o Google")
     try:
         if not codigo:
             raise gmail_oauth.ErroGmail(
@@ -955,7 +1080,7 @@ def _processar_retorno_gmail() -> None:
             conexao = gmail_oauth.concluir(state, codigo)
     except gmail_oauth.ErroGmail as exc:
         st.error(str(exc))
-        st.caption("Feche esta aba, volte ao gestorjus e tente de novo em Autenticações.")
+        st.caption("Feche esta aba, volte ao gestorjus e tente de novo em Links e E-mails.")
         st.stop()
 
     try:
@@ -964,13 +1089,16 @@ def _processar_retorno_gmail() -> None:
             lambda atual: {**(atual if isinstance(atual, dict) else {}), **conexao.config},
         )
     except Exception:
-        logger.exception("Falha ao gravar a conexão do Gmail no banco")
-        st.warning("Conta conectada, mas não foi possível salvá-la agora. Volte à aba do gestorjus sem "
+        logger.exception("Falha ao gravar a conexão do Google no banco")
+        st.warning("Autorizado, mas não foi possível salvá-la agora. Volte à aba do gestorjus sem "
                    "recarregá-la: ela recebe a conexão em alguns segundos.")
         st.stop()
     conta = conexao.config.get("conta")
-    st.success(f"Conta Google {'(' + conta + ') ' if conta else ''}conectada ao gestorjus.")
-    st.caption("Pode fechar esta aba e voltar ao gestorjus. A página de Autenticações atualiza sozinha.")
+    if conexao.config.get("oauth_account"):
+        st.success("Envio automático de e-mails ativado.")
+    else:
+        st.success(f"Conta Google {'(' + conta + ') ' if conta else ''}conectada ao gestorjus.")
+    st.caption("Pode fechar esta aba e voltar ao gestorjus: a página atualiza sozinha.")
     st.stop()
 
 
@@ -993,7 +1121,7 @@ def _credenciais_gmail():
 def _enviar_email_oauth_google(remetente: str, destinatarios: list[str], assunto: str, corpo: str) -> tuple[bool, str]:
     token_json = st.session_state.email_sender_config.get("oauth_account")
     if not token_json:
-        return False, "Conecte sua conta Google em Autenticações antes de enviar."
+        return False, "Ative o envio automático em Links e E-mails antes de enviar."
     if not destinatarios:
         return False, "Nenhum destinatário informado."
     try:
@@ -1018,15 +1146,13 @@ def _enviar_email_oauth_google(remetente: str, destinatarios: list[str], assunto
 
 
 def email_sender_ready() -> bool:
-    """Indica se dá para enviar automaticamente agora (só para remetentes do Gmail, conectados)."""
-    remetente = st.session_state.firm_profile.get("email", "")
-    if not is_gmail_address(remetente):
-        return False
-    return bool(st.session_state.email_sender_config.get("oauth_account"))
+    """O envio automático está ativo: a conta Google conectada autorizou o envio de e-mails."""
+    token_json = st.session_state.email_sender_config.get("oauth_account")
+    return gmail_oauth.ESCOPO_ENVIO in gmail_oauth.escopos_do_token(token_json)
 
 
 def enviar_email(destinatarios: list[str], assunto: str, corpo: str) -> tuple[bool, str]:
-    """Ponto único de envio automático — usa a conta Google conectada (só remetentes @gmail.com)."""
+    """Ponto único de envio automático — usa a conta Google conectada (Gmail ou Google Workspace)."""
     remetente = st.session_state.firm_profile.get("email", "")
     return _enviar_email_oauth_google(remetente, destinatarios, assunto, corpo)
 
@@ -1048,17 +1174,24 @@ def mailto_compose_url(destinatarios: list[str], assunto: str, corpo: str) -> st
     return f"mailto:{to}?{query}"
 
 
-def google_account_connected() -> bool:
-    return bool(st.session_state.email_sender_config.get("oauth_account"))
-
-
 def gmail_pode_ler_caixa() -> bool:
     """A conta conectada autorizou a leitura da caixa (usada pelo push do TCU)?"""
     token_json = st.session_state.email_sender_config.get("oauth_account")
     return gmail_oauth.ESCOPO_LEITURA in gmail_oauth.escopos_do_token(token_json)
 
 
-TCU_SEM_LEITURA_MSG = ("Conecte a conta Google em Autenticações marcando \"Também ler os e-mails de push "
+# Conectores que pedem credencial própria do escritório (login, certificado, chave), cadastrada em
+# Autenticações. Nenhum pede hoje — a conta de e-mail fica em Links e E-mails —, então a aba fica oculta.
+CONECTORES_COM_CREDENCIAL: tuple[str, ...] = ()
+
+
+def _autenticacoes_visivel() -> bool:
+    """A aba Autenticações aparece só para admins e só quando algum conector ativo pede credencial."""
+    perfil = st.session_state.get("_perfil") or {}
+    return perfil.get("papel") == "admin" and any(conector_ativo(c) for c in CONECTORES_COM_CREDENCIAL)
+
+
+TCU_SEM_LEITURA_MSG = ("Ative o envio automático em Links e E-mails marcando \"Também ler os e-mails de push "
                        "do TCU\".")
 
 
@@ -1313,102 +1446,98 @@ def ultima_movimentacao_tcu(processo: dict):
     return ultima.get("Data"), ultima.get("Descrição")
 
 
-@dialogo("Solicitar novo link de acesso", width="large")
-def show_solicitar_link_dialog() -> None:
-    alerts = collect_link_alerts()
-    if not alerts:
-        status("Nenhum link vencido ou a vencer no momento.", "neutral")
-        return
-
-    st.caption(
-        "Um e-mail é preparado separadamente para cada processo vencido ou a vencer (até "
-        f"{st.session_state.get('alerta_vencimento_dias', 10)} dias), com os destinatários associados àquele link."
+def _botoes_envio_manual(destinatarios: list[str], assunto: str, corpo: str, chave: str) -> None:
+    """Abre o e-mail pronto no programa de e-mail da pessoa."""
+    opcoes = (
+        ("App padrão", mailto_compose_url, "Abre o cliente de e-mail padrão do seu computador (ex.: Outlook instalado)."),
+        ("Gmail", gmail_compose_url, None),
+        ("Outlook (web)", outlook_compose_url, None),
     )
+    for coluna, (rotulo, montar_url, dica) in zip(st.columns(3), opcoes):
+        with coluna:
+            st.link_button(rotulo, montar_url(destinatarios, assunto, corpo), use_container_width=True, help=dica,
+                           key=f"envio_manual_{chave}_{rotulo}")
 
-    remetente = st.session_state.firm_profile.get("email", "")
-    usa_gmail_oauth = is_gmail_address(remetente)
-    remetente_pronto = email_sender_ready()
 
-    if usa_gmail_oauth:
-        if not remetente_pronto:
-            status(
-                "Conecte sua conta Google na página E-mails para habilitar o envio automático. Enquanto isso, "
-                "use as opções abaixo para enviar manualmente.",
-                "warn",
-            )
+@dialogo("Solicitar novo link de acesso", width="large")
+def show_solicitar_link_dialog(escolher: bool = False) -> None:
+    """Pede novos links para todos os vencidos ou a vencer; com `escolher`, só para um link à escolha."""
+    if escolher:
+        credenciais = st.session_state.credenciais
+        indices = [i for i, item in enumerate(credenciais) if item.get("link")]
+        if not indices:
+            status("Nenhum link cadastrado ainda.", "neutral")
+            return
+        indice = st.selectbox(
+            "Link", indices, key="solicitar_escolha",
+            format_func=lambda i: f"{credenciais[i]['org']} · {credencial_link_label(credenciais[i])}",
+        )
+        item = credenciais[indice]
+        validade = item.get("validade")
+        alerts = [{"index": indice, "item": item, "categoria": credencial_alert_category(item),
+                   "dias": (validade - date.today()).days if validade else None}]
     else:
+        alerts = collect_link_alerts()
+        if not alerts:
+            status("Nenhum link vencido ou a vencer no momento.", "neutral")
+            return
+        st.caption(
+            "Um e-mail é preparado separadamente para cada processo vencido ou a vencer (até "
+            f"{st.session_state.get('alerta_vencimento_dias', 10)} dias), com os destinatários associados àquele link."
+        )
+
+    remetente_pronto = email_sender_ready()
+    if not remetente_pronto:
         status(
-            f"O e-mail cadastrado ({html.escape(remetente) if remetente else 'não informado'}) não é do Gmail. "
-            "Abra cada solicitação no Gmail, Outlook ou no seu app de e-mail padrão para enviar manualmente.",
+            "O envio automático não está ativo (ative em Links e E-mails). Enquanto isso, use as opções abaixo "
+            "para enviar manualmente.",
             "neutral",
         )
 
-    pode_enviar = False
+    prontos, sem_modelo, sem_destinatario = [], [], []
     for alert in sorted(alerts, key=lambda a: (a["categoria"] != "Vencido", a["dias"])):
         item = alert["item"]
         processo = item.get("processo") or "Geral"
-        assunto, corpo = render_email_template([alert])
+        modelo = escolher_modelo(
+            "modelos_link", item, st.session_state.credenciais, f"solicitar_modelo_{alert['index']}",
+            "E-mail padrão" if escolher else f"{item['org']} · Processo {processo} · {_prazo_text(alert)}",
+        )
         destinatarios = collect_alert_recipients([alert])
-        if destinatarios:
-            pode_enviar = True
-
-        dias = alert["dias"]
-        prazo_label = f"vencido há {abs(dias)}d" if alert["categoria"] == "Vencido" else f"vence em {dias}d"
-        with st.expander(f"{item['org']} · Processo {processo} · {prazo_label}", expanded=False):
-            st.markdown('<div class="eyebrow">E-MAIL PADRÃO</div>', unsafe_allow_html=True)
-            st.text_input("Assunto", value=assunto, disabled=True, key=f"solicitar_assunto_{alert['index']}")
-            st.text_area("Corpo", value=corpo, disabled=True, height=180, key=f"solicitar_corpo_{alert['index']}")
-            st.markdown('<div class="eyebrow">DESTINATÁRIOS</div>', unsafe_allow_html=True)
-            if not destinatarios:
-                status("Nenhum e-mail associado a este link. Associe e-mails na página E-mails.", "warn")
-            else:
-                st.write(", ".join(destinatarios))
-
-        if destinatarios and not remetente_pronto:
+        if modelo is None:
+            sem_modelo.append(processo)
+            continue
+        assunto, corpo = redigir_pedido_link(modelo, alert)
+        with st.expander("Ver a mensagem", expanded=escolher):
+            _previa_email(assunto, corpo)
+            if destinatarios:
+                st.caption("Para: " + ", ".join(destinatarios))
+        if not destinatarios:
+            sem_destinatario.append(processo)
+            status("Este link não tem e-mail do órgão. Informe em Links e E-mails, no lápis.", "warn")
+            continue
+        prontos.append((processo, destinatarios, assunto, corpo))
+        if not remetente_pronto:
             with st.container(key=f"solicitar_send_options_{alert['index']}"):
-                padrao_col, gmail_col, outlook_col = st.columns(3)
-                with padrao_col:
-                    st.link_button(
-                        "App padrão",
-                        mailto_compose_url(destinatarios, assunto, corpo),
-                        use_container_width=True,
-                        help="Abre o cliente de e-mail padrão do seu computador (ex.: Outlook instalado).",
-                    )
-                with gmail_col:
-                    st.link_button(
-                        "Gmail", gmail_compose_url(destinatarios, assunto, corpo), use_container_width=True
-                    )
-                with outlook_col:
-                    st.link_button(
-                        "Outlook (web)", outlook_compose_url(destinatarios, assunto, corpo), use_container_width=True
-                    )
+                _botoes_envio_manual(destinatarios, assunto, corpo, f"link_{alert['index']}")
 
-    if usa_gmail_oauth and st.button(
+    if remetente_pronto and st.button(
         "Confirmar e enviar",
         type="primary",
         use_container_width=True,
-        disabled=not pode_enviar or not remetente_pronto,
+        disabled=not prontos,
         key="solicitar_confirmar_envio",
     ):
-        enviados, falhas, sem_destinatario = 0, [], []
-        for alert in alerts:
-            item = alert["item"]
-            processo = item.get("processo") or "Geral"
-            destinatarios = collect_alert_recipients([alert])
-            if not destinatarios:
-                sem_destinatario.append(processo)
-                continue
-            assunto, corpo = render_email_template([alert])
+        falhas = []
+        for processo, destinatarios, assunto, corpo in prontos:
             ok, msg = enviar_email(destinatarios, assunto, corpo)
-            if ok:
-                enviados += 1
-            else:
+            if not ok:
                 falhas.append(f"{processo}: {msg}")
-
-        if enviados:
-            st.success(f"{enviados} e-mail(s) enviado(s), um por processo.")
+        if len(falhas) < len(prontos):
+            st.success(f"{len(prontos) - len(falhas)} e-mail(s) enviado(s), um por processo.")
+        if sem_modelo:
+            st.warning("Sem e-mail padrão escolhido, não enviado: " + ", ".join(sem_modelo))
         if sem_destinatario:
-            st.warning("Sem e-mail associado, não enviado: " + ", ".join(sem_destinatario))
+            st.warning("Sem e-mail do órgão, não enviado: " + ", ".join(sem_destinatario))
         if falhas:
             st.error("Falha ao enviar: " + "; ".join(falhas))
 
@@ -1425,11 +1554,11 @@ def render_alerts_panel() -> None:
     expanded = st.session_state.get("notifications_enabled", True)
 
     with st.container(key="alerts_bell_button"):
-        bell_icon = ":material/notifications:" if expanded else ":material/notifications_off:"
         if st.button(
-            bell_icon,
+            f":material/notifications: {len(alerts)}",
             key="toggle_notifications_button",
-            help="Ocultar notificações" if expanded else "Ver notificações",
+            type="primary" if expanded else "secondary",
+            help="Fechar avisos" if expanded else "Ver avisos",
         ):
             st.session_state.notifications_enabled = not expanded
             st.rerun(scope="fragment")
@@ -1438,56 +1567,94 @@ def render_alerts_panel() -> None:
         return
 
     with st.container(key="global_alerts_panel"):
-        with st.container(key="alerts_panel_body"):
-            vencidos_alerts = sorted(
-                (a for a in alerts if a["categoria"] == "Vencido"), key=lambda a: a["dias"]
-            )
-            vencendo_alerts = sorted(
-                (a for a in alerts if a["categoria"] == "Em vencimento"), key=lambda a: a["dias"]
-            )
-
-            _fade_step = 0
-
-            def _fade_delay_style() -> str:
-                nonlocal _fade_step
-                delay = min(_fade_step * 0.05, 0.4)
-                _fade_step += 1
-                return f' style="animation-delay:{delay:.2f}s"'
-
-            if vencidos_alerts:
-                st.markdown(
-                    f'<div class="alert-section-title"{_fade_delay_style()}>Links vencidos</div>', unsafe_allow_html=True
-                )
-                for alert in vencidos_alerts:
-                    processo = html.escape(alert["item"].get("processo") or "Geral")
-                    dias = abs(alert["dias"])
-                    st.markdown(
-                        f'<div class="alert-item vencido"{_fade_delay_style()}>Processo {processo} '
-                        f'(há {dias} dia{"s" if dias != 1 else ""})</div>',
-                        unsafe_allow_html=True,
-                    )
-
-            if vencendo_alerts:
-                st.markdown(
-                    f'<div class="alert-section-title"{_fade_delay_style()}>Links a vencer</div>', unsafe_allow_html=True
-                )
-                for alert in vencendo_alerts:
-                    processo = html.escape(alert["item"].get("processo") or "Geral")
-                    dias = alert["dias"]
-                    st.markdown(
-                        f'<div class="alert-item vencendo"{_fade_delay_style()}>Processo {processo} '
-                        f'(daqui a {dias} dia{"s" if dias != 1 else ""})</div>',
-                        unsafe_allow_html=True,
-                    )
-
+        partes = []
+        for titulo, categoria, classe in (("Links vencidos", "Vencido", "vencido"), ("Links a vencer", "Em vencimento", "")):
+            do_grupo = sorted((a for a in alerts if a["categoria"] == categoria), key=lambda a: a["dias"])
+            if do_grupo:
+                partes.append(f"<h4>{titulo}</h4>")
+            for alert in do_grupo:
+                dias = alert["dias"]
+                prazo = "hoje" if dias == 0 else f"{'há' if dias < 0 else 'em'} {abs(dias)} dia{'s' if abs(dias) != 1 else ''}"
+                partes.append(f'<div class="{classe}">{html.escape(alert["item"].get("processo") or "Geral")}'
+                              f"<span>{prazo}</span></div>")
+        st.html(f'<div class="alertas">{"".join(partes)}</div>')
         with st.container(key="alerts_panel_footer"):
-            if st.button(
-                "Solicitar novo link",
-                key="alertas_solicitar_link",
-                use_container_width=True,
-                help="Prepara um e-mail de solicitação de renovação para cada processo vencido ou a vencer.",
-            ):
+            if st.button("Solicitar novo link", key="alertas_solicitar_link", use_container_width=True):
                 show_solicitar_link_dialog()
+
+
+@dialogo("Excluir")
+def confirmar_exclusao(descricao: str, lista_chave: str, item: dict, aviso: str) -> None:
+    """Confirma e tira `item` de st.session_state[lista_chave] (busca pelo próprio objeto)."""
+    st.markdown(f"Excluir **{html.escape(descricao)}**? Não dá para desfazer.")
+    cancelar_col, excluir_col = st.columns(2)
+    with cancelar_col:
+        if st.button("Cancelar", key="excluir_cancelar", use_container_width=True):
+            st.rerun()
+    with excluir_col:
+        if st.button("Excluir", key="excluir_confirmar", type="primary", use_container_width=True):
+            lista = st.session_state[lista_chave]
+            posicao = next((i for i, atual in enumerate(lista) if atual is item), None)
+            if posicao is None:
+                posicao = next((i for i, atual in enumerate(lista) if atual == item), None)
+            if posicao is not None:
+                lista.pop(posicao)
+                if lista_chave == "processes" and st.session_state.get("process_number") == item.get("number"):
+                    st.session_state.process_number = lista[0]["number"] if lista else ""
+            st.toast(aviso, icon=":material/delete:")
+            st.rerun()
+
+
+def _botao_excluir(chave: str, selecionado: Optional[dict], descricao: str, lista_chave: str, aviso: str) -> None:
+    if st.button(":material/delete:", key=chave, help="Excluir o item selecionado", disabled=selecionado is None):
+        confirmar_exclusao(descricao, lista_chave, selecionado, aviso)
+
+
+@dialogo("E-mail padrão", width="large")
+def show_modelo_email_dialog(lista_chave: str, indice: Optional[int] = None) -> None:
+    """Cria um e-mail da lista ou, com `indice`, edita um que já existe."""
+    modelos = st.session_state[lista_chave]
+    atual = modelos[indice] if indice is not None else {"nome": "", "assunto": "", "corpo": ""}
+    with st.form("modelo_email_form", border=False):
+        nome = st.text_input("Nome na lista", value=atual["nome"], placeholder="Ex.: Pedido à Secretaria de Justiça")
+        assunto = st.text_input("Assunto", value=atual["assunto"])
+        corpo = st.text_area("Mensagem", value=atual["corpo"], height=260)
+        st.caption("O app preenche estes campos: " + ", ".join("{%s}" % campo for campo in modelos_email.CAMPOS[lista_chave]))
+        salvar = st.form_submit_button("Salvar", type="primary", use_container_width=True)
+    if not salvar:
+        return
+    nome = nome.strip()
+    if not (nome and assunto.strip() and corpo.strip()):
+        st.warning("Informe o nome, o assunto e a mensagem.")
+    elif any(i != indice and modelo["nome"] == nome for i, modelo in enumerate(modelos)):
+        st.warning("Já existe um e-mail com esse nome na lista.")
+    else:
+        novo = {"nome": nome, "assunto": assunto.strip(), "corpo": corpo}
+        if indice is None:
+            modelos.append(novo)
+        else:
+            modelos[indice] = novo
+        st.toast("E-mail padrão salvo.", icon=":material/check_circle:")
+        st.rerun()
+
+
+def render_modelos_email(lista_chave: str) -> None:
+    modelos = st.session_state[lista_chave]
+    barra = st.container(key=f"{lista_chave}_toolbar")  # preenchida depois da tabela, que diz a linha escolhida
+    tabela = st.dataframe(
+        [{"Nome": modelo["nome"], "Assunto": modelo["assunto"]} for modelo in modelos],
+        use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key=f"{lista_chave}_tabela",
+    )
+    indice = next((linha for linha in tabela.selection.rows if linha < len(modelos)), None)
+    with barra:
+        if st.button(":material/add:", key=f"toolbar_add_{lista_chave}", help="Criar e-mail padrão"):
+            show_modelo_email_dialog(lista_chave)
+        if st.button(":material/edit:", key=f"toolbar_edit_{lista_chave}", help="Editar e-mail", disabled=indice is None):
+            show_modelo_email_dialog(lista_chave, indice)
+        # A lista nunca fica vazia: sem nenhum e-mail não haveria o que enviar.
+        selecionado = modelos[indice] if indice is not None and len(modelos) > 1 else None
+        _botao_excluir(f"toolbar_delete_{lista_chave}", selecionado, selecionado["nome"] if selecionado else "",
+                       lista_chave, "E-mail excluído.")
 
 
 @dialogo("Cadastrar link de acesso")
@@ -1497,9 +1664,14 @@ def show_add_credencial_dialog() -> None:
         cred_nome = st.text_input("Identificador", placeholder="Ex.: Link licitação 06/2026", key="cred_nome")
         cred_org = st.selectbox("Órgão", st.session_state.sei_orgaos + ["Outro"], key="cred_org")
         cred_processo = st.selectbox("Processo vinculado", sei_process_options, key="cred_processo")
-        cred_link = st.text_input("Link de acesso", placeholder="https://sei.orgao.gov.br/... (ainda não disponível)", key="cred_link")
+        cred_link = st.text_input("Link de acesso", placeholder="https://sei.orgao.gov.br/...", key="cred_link")
         cred_validade = st.date_input("Prazo de validade", value=None, key="cred_validade")
-        cred_add = st.form_submit_button("Cadastrar credencial", use_container_width=True)
+        cred_emails = st.text_area(
+            "E-mail(s) remetente para solicitação de renovação (separados por vírgula)",
+            placeholder="ex.: protocolo@orgao.gov.br, contato@orgao.gov.br",
+            key="cred_emails",
+        )
+        cred_add = st.form_submit_button("Cadastrar link", use_container_width=True)
     if cred_add:
         if not cred_link.strip():
             st.warning("Informe o link de acesso.")
@@ -1510,9 +1682,9 @@ def show_add_credencial_dialog() -> None:
                 "processo": None if cred_processo == "(nenhum processo vinculado)" else cred_processo,
                 "link": cred_link.strip(),
                 "validade": cred_validade,
-                "emails": [],
+                "emails": [e.strip() for e in cred_emails.split(",") if e.strip()],
             })
-            st.success("Credencial cadastrada.")
+            st.success("Link cadastrado.")
             st.rerun()
 
 
@@ -1551,6 +1723,7 @@ def show_edit_credencial_dialog(index: int) -> None:
             st.warning("Informe o link de acesso.")
         else:
             st.session_state.credenciais[index] = {
+                **item,
                 "nome": cred_nome.strip(),
                 "org": cred_org,
                 "processo": None if cred_processo == "(nenhum processo vinculado)" else cred_processo,
@@ -1584,84 +1757,6 @@ def show_cred_filter_dialog() -> None:
             st.rerun()
 
 
-def _sync_auth_env_var(item: dict) -> None:
-    """Repassa o valor da autenticação para os.environ quando ela alimenta uma variável
-    de ambiente usada pelos conectores (hoje, só a chave do DataJud)."""
-    env_var = item.get("env_var")
-    if env_var and item.get("valor"):
-        os.environ[env_var] = item["valor"]
-
-
-@dialogo("Cadastrar autenticação")
-def show_add_auth_dialog() -> None:
-    with st.form("auth_form", clear_on_submit=True):
-        auth_chave = st.text_input(
-            "Chave (identificador)", placeholder="Ex.: SEI, GOV.br, DataJud...", key="auth_chave"
-        )
-        auth_sistema = st.text_input(
-            "Sistema/Órgão", placeholder="Ex.: SEI do Ministério do Esporte", key="auth_sistema"
-        )
-        auth_usuario = st.text_input("Usuário/Login", placeholder="Opcional", key="auth_usuario")
-        auth_valor = st.text_input(
-            "Senha ou chave de API", type="password", placeholder="Opcional", key="auth_valor"
-        )
-        auth_obs = st.text_input("Observação", placeholder="Opcional", key="auth_obs")
-        auth_add = st.form_submit_button("Cadastrar", use_container_width=True)
-    if auth_add:
-        if not auth_chave.strip():
-            st.warning("Informe a chave (identificador).")
-        else:
-            st.session_state.auth_credenciais.append({
-                "chave": auth_chave.strip(),
-                "sistema": auth_sistema.strip(),
-                "usuario": auth_usuario.strip(),
-                "valor": auth_valor,
-                "observacao": auth_obs.strip(),
-                "env_var": None,
-            })
-            st.success("Autenticação cadastrada.")
-            st.rerun()
-
-
-@dialogo("Editar autenticação")
-def show_edit_auth_dialog(index: int) -> None:
-    item = st.session_state.auth_credenciais[index]
-    with st.form("auth_edit_form"):
-        auth_chave = st.text_input("Chave (identificador)", value=item.get("chave") or "", key="auth_edit_chave")
-        auth_sistema = st.text_input("Sistema/Órgão", value=item.get("sistema") or "", key="auth_edit_sistema")
-        auth_usuario = st.text_input("Usuário/Login", value=item.get("usuario") or "", key="auth_edit_usuario")
-        auth_valor = st.text_input(
-            "Senha ou chave de API", value=item.get("valor") or "", type="password", key="auth_edit_valor"
-        )
-        auth_obs = st.text_input("Observação", value=item.get("observacao") or "", key="auth_edit_obs")
-        save_col, remove_col = st.columns(2)
-        with save_col:
-            auth_save = st.form_submit_button("Salvar alterações", use_container_width=True)
-        with remove_col:
-            auth_remove = st.form_submit_button("Remover autenticação", use_container_width=True)
-
-    if auth_save:
-        if not auth_chave.strip():
-            st.warning("Informe a chave (identificador).")
-        else:
-            updated = {
-                "chave": auth_chave.strip(),
-                "sistema": auth_sistema.strip(),
-                "usuario": auth_usuario.strip(),
-                "valor": auth_valor,
-                "observacao": auth_obs.strip(),
-                "env_var": item.get("env_var"),
-            }
-            _sync_auth_env_var(updated)
-            st.session_state.auth_credenciais[index] = updated
-            st.success("Autenticação atualizada.")
-            st.rerun()
-    if auth_remove:
-        st.session_state.auth_credenciais.pop(index)
-        st.success("Autenticação removida.")
-        st.rerun()
-
-
 DJEN_COUNT_CAP = 10000
 
 
@@ -1675,14 +1770,6 @@ def format_cnpj_br(digits: str) -> str:
     if len(digits) != 14:
         return digits
     return f"{digits[0:2]}.{digits[2:5]}.{digits[5:8]}/{digits[8:12]}-{digits[12:14]}"
-
-
-def mask_secret(value: str | None) -> str:
-    if not value:
-        return "Não configurada"
-    if len(value) <= 8:
-        return "•" * len(value)
-    return f"{value[:4]}{'•' * 8}{value[-4:]}"
 
 
 def resolve_orgao_label(numero: str) -> str:
@@ -1782,7 +1869,7 @@ def _render_movimentacoes_rows(rows: list[dict]) -> None:
     st.dataframe(rows_sorted, use_container_width=True, hide_index=True, column_config=column_config)
 
 
-@dialogo("Últimas movimentações", width="large")
+@dialogo("Últimas movimentações", width="large", on_dismiss="rerun")
 def show_movimentacoes_dialog(
     titulo: str,
     rows: list[dict] | None = None,
@@ -1800,6 +1887,7 @@ def show_movimentacoes_dialog(
     sincronizar_help: str | None = None,
     busca_publica_url: str | None = None,
     notice: Callable[[], None] | None = None,
+    ferramentas: Callable[[], None] | None = None,
 ) -> None:
     st.markdown(f'<div class="eyebrow">{html.escape(titulo)}</div>', unsafe_allow_html=True)
 
@@ -1849,6 +1937,9 @@ def show_movimentacoes_dialog(
                 f"[Busca pública, sem login ↗]({busca_publica_url})"
             )
 
+    if ferramentas is not None:
+        ferramentas()
+
     if refresh is not None:
         refreshed = refresh()
         rows = refreshed.get("rows", rows)
@@ -1876,6 +1967,60 @@ def show_movimentacoes_dialog(
             _render_movimentacoes_rows(sources.get(chosen_source, []))
     else:
         _render_movimentacoes_rows(rows or [])
+
+
+def _atualizar_e_informar_sei(processo: dict, prefixo: str) -> None:
+    """Cola os andamentos copiados do SEI e informa as movimentações por e-mail."""
+    chave = f"{prefixo}_{processo['org']}_{processo['number']}"
+    with st.expander("Atualizar movimentações", expanded=not processo.get("movements")):
+        st.caption("Abra o processo no SEI, copie as linhas da Lista de Andamentos e cole aqui.")
+        texto = st.text_area("Andamentos", height=130, key=f"sei_colar_{chave}", label_visibility="collapsed",
+                             placeholder="01/12/2026 10:30   UNIDADE   Processo recebido na unidade")
+        if st.button("Importar", key=f"sei_importar_{chave}", type="primary"):
+            lidos, novos = andamentos_sei.importar(processo, texto)
+            if novos:
+                st.success(f"{novos} movimentação(ões) nova(s).")
+            elif lidos:
+                st.info("Nada novo: essas movimentações já estavam registradas.")
+            else:
+                st.warning("Nenhuma movimentação reconhecida. Cada linha precisa começar com data e hora.")
+
+    if not processo.get("movements"):
+        return
+    with st.expander("Informar por e-mail"):
+        modelo = escolher_modelo("modelos_movimentacao", processo, st.session_state.sei_processes, f"sei_aviso_modelo_{chave}")
+        if modelo is None:
+            return
+        assunto, corpo_padrao = modelos_email.preencher(modelo, {**_assinatura(), **andamentos_sei.campos_aviso(processo)})
+        para = st.text_input("Para", value=st.session_state.firm_profile.get("email") or "", key=f"sei_aviso_para_{chave}",
+                             help="Começa com o seu e-mail. Para mais de um, separe por vírgula.")
+        # A chave muda com o texto pronto, para os campos acompanharem o e-mail escolhido e as movimentações.
+        versao = zlib.crc32(f"{assunto}{corpo_padrao}".encode("utf-8"))
+        assunto = st.text_input("Assunto", value=assunto, key=f"sei_aviso_assunto_{chave}_{versao}")
+        corpo = st.text_area("Mensagem", value=corpo_padrao, height=240, key=f"sei_aviso_corpo_{chave}_{versao}")
+        destinatarios, invalidos = onboarding.ler_emails(para)
+        if invalidos or not destinatarios:
+            st.caption("Informe um e-mail válido para enviar.")
+        elif not email_sender_ready():
+            with st.container(key=f"solicitar_send_options_{chave}"):
+                _botoes_envio_manual(destinatarios, assunto, corpo, chave)
+        elif st.button("Enviar e-mail", key=f"sei_aviso_enviar_{chave}", type="primary"):
+            ok, mensagem = enviar_email(destinatarios, assunto, corpo)
+            if ok:
+                st.success("E-mail enviado.")
+            else:
+                st.error(f"Falha ao enviar: {mensagem}")
+
+
+def abrir_movimentacoes_sei(processo: dict) -> None:
+    show_movimentacoes_dialog(
+        f"{processo['org']} · {processo['number']}",
+        consultar_link=sei_consultar_link(processo),
+        consultar_proc=processo,
+        ferramentas=lambda: _atualizar_e_informar_sei(processo, "janela"),
+        refresh=lambda: {"rows": movimentacoes_sei_processo(processo),
+                         "ultima_atualizacao": processo.get("last_query")},
+    )
 
 
 def dje_datajud_rows(numero: str) -> list[dict]:
@@ -2240,80 +2385,11 @@ if "notifications_enabled" not in st.session_state:
     st.session_state.notifications_enabled = True
 if "alerta_vencimento_dias" not in st.session_state:
     st.session_state.alerta_vencimento_dias = 10
-EMAIL_TEMPLATE_PADRAO = {
-    "assunto": "Solicitação de renovação de link de acesso – Processo {processo}",
-    "corpo": (
-        "Prezados,\n\n"
-        "O link de acesso ao processo {processo} está com status: {status}.\n\n"
-        "Link atual: {link}\n\n"
-        "Solicitamos a gentileza de providenciar a emissão de um novo link de acesso.\n\n"
-        "Atenciosamente,\n"
-        "{usuario}\n"
-        "{escritorio}"
-    ),
-}
-if "email_template" not in st.session_state:
-    st.session_state.email_template = copy.deepcopy(EMAIL_TEMPLATE_PADRAO)
-
-if "auth_credenciais" not in st.session_state:
-    st.session_state.auth_credenciais = [
-        {
-            "chave": "E-mail",
-            "sistema": "E-mail do usuário",
-            "usuario": st.session_state.get("firm_profile", {}).get("email") or "",
-            "valor": "",
-            "observacao": "Login e senha da conta de e-mail do dia a dia (quando não for Gmail com login por Google).",
-            "env_var": None,
-        },
-        {
-            "chave": "SEI",
-            "sistema": "SEI",
-            "usuario": "",
-            "valor": "",
-            "observacao": "Login e senha de acesso restrito ao SEI de cada órgão.",
-            "env_var": None,
-        },
-        {
-            "chave": "GOV.br",
-            "sistema": "GOV.br",
-            "usuario": "",
-            "valor": "",
-            "observacao": "Login único do governo federal, usado por sistemas como o Conecta TCU.",
-            "env_var": None,
-        },
-        {
-            "chave": "DataJud",
-            "sistema": "DataJud (CNJ)",
-            "usuario": "",
-            "valor": os.environ.get("DATAJUD_API_KEY", ""),
-            "observacao": "Chave de API para consulta de movimentações processuais no DataJud.",
-            "env_var": "DATAJUD_API_KEY",
-        },
-        {
-            "chave": "DJEN",
-            "sistema": "DJEN",
-            "usuario": "",
-            "valor": "",
-            "observacao": "Chave de API do Diário de Justiça Eletrônico Nacional, se vier a ser exigida.",
-            "env_var": None,
-        },
-        {
-            "chave": "DJe",
-            "sistema": "DJe",
-            "usuario": "",
-            "valor": "",
-            "observacao": "Ainda não disponível — a API própria do DJe não tem integração implementada.",
-            "env_var": None,
-        },
-        {
-            "chave": "TCU",
-            "sistema": "TCU · Conecta TCU",
-            "usuario": "",
-            "valor": "",
-            "observacao": "Usuário e senha (login GOV.br) do Conecta TCU, usado para consultar o histórico completo.",
-            "env_var": None,
-        },
-    ]
+if "prazo_sem_consulta_dias" not in st.session_state:
+    st.session_state.prazo_sem_consulta_dias = 5
+for _lista in modelos_email.CAMPOS:
+    if _lista not in st.session_state:
+        st.session_state[_lista] = modelos_email.iniciais(_lista)
 
 SEI_ORGAOS_DEFAULT: list[str] = []  # cada escritório cadastra os próprios órgãos
 if "sei_orgaos" not in st.session_state:
@@ -3076,7 +3152,7 @@ MONITORAMENTO_INFO = {
     "TCU": (
         "Não exige credencial: a consulta usa a busca pública do TCU por número de processo. As movimentações "
         "são preenchidas automaticamente a partir dos e-mails do serviço \"Acompanhamento processual (Push)\" do "
-        "próprio TCU, na conta Google conectada em Autenticações — o cadastro do processo no Push, porém, precisa "
+        "próprio TCU, na conta Google conectada em Links e E-mails — o cadastro do processo no Push, porém, precisa "
         "ser feito uma vez pelo usuário no site do TCU, com login gov.br, apontando para esse mesmo e-mail."
     ),
 }
@@ -3086,59 +3162,6 @@ MONITORAMENTO_INFO = {
 def show_monitoramento_info_dialog(sistema: str) -> None:
     st.markdown(f'<div class="eyebrow">{html.escape(sistema)}</div>', unsafe_allow_html=True)
     st.write(MONITORAMENTO_INFO.get(sistema, "Informações não disponíveis para este sistema."))
-
-
-@dialogo("Configurações")
-def show_settings_dialog() -> None:
-    st.markdown('<div class="eyebrow">PALETA DE CORES</div>', unsafe_allow_html=True)
-    for palette_name, colors in COLOR_PALETTES.items():
-        swatch_html = "".join(
-            '<span style="display:inline-block;width:22px;height:22px;border-radius:5px;margin-right:6px;'
-            f'border:1px solid rgba(0,0,0,.15);background:{colors[key]};"></span>'
-            for key in ["surface", "ink", "teal", "teal-dark", "yellow"]
-        )
-        row_label_col, row_action_col = st.columns([3, 1])
-        with row_label_col:
-            st.markdown(
-                f'<div style="display:flex;align-items:center;margin:.6rem 0;">{swatch_html}'
-                f'<span style="margin-left:8px;font-weight:600;">{palette_name}</span></div>',
-                unsafe_allow_html=True,
-            )
-        with row_action_col:
-            is_current = st.session_state.color_palette == palette_name
-            if st.button(
-                "Em uso" if is_current else "Usar",
-                key=f"apply_palette_{palette_name}",
-                use_container_width=True,
-                disabled=is_current,
-            ):
-                st.session_state.color_palette = palette_name
-                st.rerun()
-
-    st.markdown('<div class="eyebrow" style="margin-top:1.2rem;">ALERTAS DE VENCIMENTO</div>', unsafe_allow_html=True)
-    novo_prazo = st.number_input(
-        "Avisar sobre links a vencer com quantos dias de antecedência?",
-        min_value=1,
-        max_value=90,
-        value=st.session_state.alerta_vencimento_dias,
-        step=1,
-        key="alerta_vencimento_dias_input",
-    )
-    if st.button(
-        "Aplicar",
-        key="aplicar_alerta_vencimento_dias",
-        disabled=novo_prazo == st.session_state.alerta_vencimento_dias,
-    ):
-        st.session_state.alerta_vencimento_dias = novo_prazo
-        st.rerun()
-
-    st.markdown('<div class="eyebrow" style="margin-top:1.2rem;">HOME</div>', unsafe_allow_html=True)
-    ocultos = bool(st.session_state.get("primeiros_passos_ocultos"))
-    mostrar = st.toggle("Mostrar os primeiros passos na Home", value=not ocultos, key="pp_mostrar_config",
-                        help="A lista some sozinha quando todos os passos estiverem feitos.")
-    if mostrar == ocultos:  # mudou
-        st.session_state.primeiros_passos_ocultos = not mostrar
-        st.rerun()
 
 
 if "firm_profile" not in st.session_state:
@@ -3366,12 +3389,6 @@ def show_equipe_dialog() -> None:
 # Some quando tudo estiver feito ou quando a pessoa ocultar (fica salvo por usuário).
 # ---------------------------------------------------------------------------
 
-# Prioridade escolhida no onboarding -> passo que vai para o topo da lista.
-_PASSO_DA_PRIORIDADE = {"carteira": "processo", "acessos": "acessos", "monitoramento": "processo",
-                        "painel": "processo", "alertas": "gmail", "comprovante": "processo",
-                        "emails": "gmail"}  # "emails": opção antiga, de perfis já salvos
-
-
 def _resumo_equipe(perfil: dict) -> dict:
     if _EQUIPE_RESUMO not in st.session_state:
         try:
@@ -3396,7 +3413,7 @@ def _primeiros_passos(perfil: dict) -> list[dict]:
                        "acao": "perfil"})
     else:
         passos.append({"chave": "perfil", "titulo": "Completar o seu perfil",
-                       "texto": "Cargo e número da OAB.", "feito": bool(perfil.get("cargo")), "acao": "perfil"})
+                       "texto": "Informe o seu cargo no escritório.", "feito": bool(perfil.get("cargo")), "acao": "perfil"})
 
     # O conector destacado é o de um sistema que o escritório disse usar, se estiver ativo.
     cadastraveis = [c for c in ("SEI", "DJe", "TCU") if conector_ativo(c)]
@@ -3412,22 +3429,16 @@ def _primeiros_passos(perfil: dict) -> list[dict]:
         passos.append({"chave": "cnpj", "titulo": "Monitorar um CNPJ no Diário (DJEN)",
                        "texto": "Publicações em nome do escritório ou de clientes.",
                        "feito": bool(st.session_state.get("monitored_cnpjs")), "acao": "Cadastro", "sistema": "DJe"})
-    passos.append({"chave": "acessos", "titulo": "Guardar o acesso a um sistema",
-                   "texto": "Senhas e contas ficam criptografadas.",
-                   "feito": any(item.get("valor") for item in st.session_state.get("auth_credenciais") or []),
-                   "acao": "Autenticações"})
-    passos.append({"chave": "gmail", "titulo": "Conectar o Gmail para pedir novos links",
+    passos.append({"chave": "gmail", "titulo": "Ativar o envio automático de e-mails",
                    "texto": "Envie os pedidos de renovação de links direto pelo app.",
-                   "feito": bool((st.session_state.get("email_sender_config") or {}).get("oauth_account")),
-                   "acao": "Autenticações"})
+                   "feito": email_sender_ready(),
+                   "acao": "Links e E-mails"})
     if admin:
         resumo = _resumo_equipe(perfil)
         passos.append({"chave": "equipe", "titulo": "Convidar um colega",
                        "texto": "Todos do escritório veem os mesmos processos e prazos.",
                        "feito": resumo["membros"] > 1 or resumo["convites"] > 0, "acao": "equipe"})
 
-    primeiro = _PASSO_DA_PRIORIDADE.get(perfil.get("prioridade_inicial") or "")
-    passos.sort(key=lambda passo: passo["chave"] != primeiro)  # estável: o resto mantém a ordem
     return passos
 
 
@@ -3490,19 +3501,194 @@ def render_primeiros_passos(perfil: dict) -> None:
 
 
 # ---------------------------------------------------------------------------
+# Configurações
+# ---------------------------------------------------------------------------
+
+def _dados_exportacao() -> dict[str, tuple]:
+    """Tudo o que o escritório cadastrou e consultou, pronto para virar planilha."""
+    processos, movimentacoes = [], []
+
+    def incluir(sistema: str, processo: dict, orgao: str, consulta, *fontes: list[dict]) -> None:
+        processos.append((sistema, orgao, processo["number"], processo.get("interessado"), processo.get("responsavel"),
+                          consulta, processo.get("link")))
+        for movimento in (m for fonte in fontes for m in fonte):
+            movimentacoes.append((sistema, orgao, processo["number"], movimento.get("Data"),
+                                  movimento.get("Unidade") or movimento.get("Unidade/Órgão"), movimento.get("Descrição")))
+
+    for p in st.session_state.sei_processes:
+        incluir("SEI", p, p["org"], p.get("last_query"), movimentacoes_sei_processo(p))
+    for p in st.session_state.processes:
+        incluir("DJe", p, resolve_orgao_label(p["number"]), st.session_state.query_timestamps.get(p["number"]),
+                dje_datajud_rows(p["number"]), dje_djen_rows(p["number"]))
+    for p in st.session_state.tcu_processes:
+        incluir("TCU", p, "TCU", p.get("last_query"), movimentacoes_tcu_processo(p), movimentacoes_tcu_conecta(p))
+
+    abas = {
+        "Processos": (("Sistema", "Órgão", "Processo", "Interessado", "Responsável", "Última consulta", "Link"), processos),
+        "Links": (("Identificador", "Órgão", "Processo", "Link", "Validade", "E-mails do órgão"), [
+            (c.get("nome"), c["org"], c.get("processo"), c.get("link"), c.get("validade"), ", ".join(c.get("emails") or []))
+            for c in st.session_state.credenciais
+        ]),
+        "Movimentações": (("Sistema", "Órgão", "Processo", "Data", "Unidade", "Descrição"), movimentacoes),
+    }
+    if st.session_state.monitored_cnpjs:
+        abas["CNPJs"] = (("CNPJ", "Razão Social"), [(c["cnpj"], c.get("label")) for c in st.session_state.monitored_cnpjs])
+    return abas
+
+
+@dialogo("Excluir conta")
+def confirmar_exclusao_conta() -> None:
+    admin = _sou_admin()
+    if admin:
+        escritorio = st.session_state.firm_profile.get("nome") or "seu escritório"
+        st.markdown(f"Você administra **{html.escape(escritorio)}**. A exclusão apaga a sua conta e o escritório inteiro: "
+                    "processos, links, movimentações e e-mails padrão, para toda a equipe. Não dá para desfazer.")
+    else:
+        st.markdown("A exclusão apaga a sua conta. Os dados do escritório continuam com a equipe. Não dá para desfazer.")
+    with st.form("excluir_conta_form", border=False):
+        palavra = st.text_input("Digite EXCLUIR para confirmar")
+        confirmar = st.form_submit_button("Excluir escritório e conta" if admin else "Excluir minha conta",
+                                          type="primary", use_container_width=True)
+    if not confirmar:
+        return
+    if palavra.strip().upper() != "EXCLUIR":
+        st.warning("Digite EXCLUIR para confirmar.")
+        return
+    try:
+        db.excluir_conta(st.session_state["_perfil"]["id"], excluir_escritorio=admin)
+    except Exception:
+        logger.exception("Falha ao excluir a conta")
+        st.error("Não foi possível excluir agora. Nada foi apagado. Tente de novo em instantes.")
+        return
+    gmail_oauth.revogar(st.session_state.email_sender_config.get("oauth_account"))
+    st.session_state.clear()
+    st.rerun()
+
+
+def _config_conta() -> None:
+    email = st.session_state["_usuario"]["email"]
+    st.markdown('<div class="eyebrow">TROCAR A SENHA</div>', unsafe_allow_html=True)
+    with st.form("trocar_senha_form", border=False, clear_on_submit=True):
+        atual = st.text_input("Senha atual", type="password", autocomplete="current-password")
+        nova = st.text_input("Nova senha", type="password", autocomplete="new-password", help=autenticacao.DESCRICAO_SENHA)
+        repetida = st.text_input("Repita a nova senha", type="password", autocomplete="new-password")
+        trocar = st.form_submit_button("Trocar senha", type="primary")
+    if trocar:
+        if not (atual and nova):
+            st.warning("Informe a senha atual e a nova.")
+        elif nova != repetida:
+            st.warning("As duas senhas novas estão diferentes.")
+        else:
+            try:
+                autenticacao.trocar_senha(email, atual, nova)
+                st.success("Senha trocada.")
+            except autenticacao.ErroAutenticacao as exc:
+                st.error(str(exc))
+    st.caption("Entra com o Google e não tem senha? Saia e use \"Esqueci minha senha\" na tela de login para criar uma.")
+
+    st.markdown('<div class="eyebrow">DOCUMENTOS</div>', unsafe_allow_html=True)
+    with st.container(horizontal=True):
+        endereco = telas_acesso.endereco_app().rstrip("/")
+        st.link_button("Termos de uso", f"{endereco}/?pagina=termos")
+        st.link_button("Política de privacidade", f"{endereco}/?pagina=privacidade")
+
+    st.markdown('<div class="eyebrow">EXCLUIR CONTA</div>', unsafe_allow_html=True)
+    st.caption("Apaga a sua conta e o escritório, com todos os dados." if _sou_admin()
+               else "Apaga a sua conta. Só quem administra pode excluir o escritório.")
+    if st.button("Excluir escritório e conta" if _sou_admin() else "Excluir minha conta", key="excluir_conta"):
+        confirmar_exclusao_conta()
+
+
+def _config_escritorio() -> None:
+    st.markdown('<div class="eyebrow">DADOS E EQUIPE</div>', unsafe_allow_html=True)
+    with st.container(horizontal=True):
+        if st.button("Editar perfil do escritório", key="config_perfil"):
+            show_profile_dialog()
+        if st.button("Equipe do escritório", key="config_equipe"):
+            show_equipe_dialog()
+
+    st.markdown('<div class="eyebrow">EXPORTAR DADOS</div>', unsafe_allow_html=True)
+    st.caption("Uma planilha com os processos, os links e as movimentações do escritório.")
+    st.download_button("Baixar planilha", functools.partial(exportacao.planilha, _dados_exportacao()),
+                       file_name=f"gestorjus-{date.today():%Y-%m-%d}.xlsx", on_click="ignore", key="exportar_dados",
+                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+def _config_dias(rotulo: str, chave: str) -> None:
+    st.session_state[chave] = int(st.number_input(rotulo, min_value=1, max_value=90, value=st.session_state[chave], step=1,
+                                                  key=f"{chave}_input"))
+
+
+def _config_alertas() -> None:
+    st.markdown('<div class="eyebrow">LINKS DE ACESSO</div>', unsafe_allow_html=True)
+    antes = st.session_state.alerta_vencimento_dias
+    _config_dias("Avisar quantos dias antes de um link vencer?", "alerta_vencimento_dias")
+    if st.session_state.alerta_vencimento_dias != antes:
+        st.rerun()  # o sino foi desenhado antes, com o prazo antigo
+    st.markdown('<div class="eyebrow">PROCESSOS SEM CONSULTA</div>', unsafe_allow_html=True)
+    _config_dias("Depois de quantos dias sem consulta o processo fica vermelho no Painel Geral?", "prazo_sem_consulta_dias")
+
+
+def _config_aparencia() -> None:
+    st.markdown('<div class="eyebrow">PALETA DE CORES</div>', unsafe_allow_html=True)
+    for nome, cores in COLOR_PALETTES.items():
+        amostras = "".join(f'<i style="background:{cores[cor]}"></i>' for cor in ("surface", "ink", "teal", "teal-dark", "yellow"))
+        em_uso = st.session_state.color_palette == nome
+        with st.container(key=f"config_paleta_{nome}", horizontal=True, vertical_alignment="center"):
+            st.markdown(f'<div class="paleta">{amostras}<span>{nome}</span></div>', unsafe_allow_html=True)
+            if st.button("Em uso" if em_uso else "Usar", key=f"apply_palette_{nome}", disabled=em_uso):
+                st.session_state.color_palette = nome
+                st.rerun()
+
+    st.markdown('<div class="eyebrow">HOME</div>', unsafe_allow_html=True)
+    st.session_state.primeiros_passos_ocultos = not st.toggle(
+        "Mostrar os primeiros passos na Home", value=not st.session_state.get("primeiros_passos_ocultos"),
+        key="pp_mostrar_config", help="A lista some sozinha quando todos os passos estiverem feitos.")
+
+
+def render_configuracoes() -> None:
+    secoes = {"Conta": _config_conta, "Escritório": _config_escritorio, "Alertas": _config_alertas,
+              "Aparência": _config_aparencia}
+    for aba, secao in zip(st.tabs(list(secoes)), secoes.values()):
+        with aba, st.container(width=560):
+            secao()
+
+
+# ---------------------------------------------------------------------------
+# Ajuda: tutoriais animados (tutoriais.py) e guia das ferramentas (textos em ajuda.py).
+# ---------------------------------------------------------------------------
+
+def render_tutoriais() -> None:
+    destino = tutoriais.render(CONECTORES_ATIVOS)
+    if destino:
+        st.session_state.active_module = None if destino == "Home" else destino
+        st.rerun()
+
+
+def render_documentacao() -> None:
+    janelas = {"perfil": show_profile_dialog, "equipe": show_equipe_dialog}
+    for ferramenta in ajuda.FERRAMENTAS:
+        with st.expander(f"**{ferramenta.nome}** · {ferramenta.resumo}", icon=ferramenta.icone):
+            st.markdown("\n".join(
+                f"- **{recurso.titulo}:** {recurso.como}" for recurso in ferramenta.recursos
+                if recurso.conector is None or conector_ativo(recurso.conector)
+            ))
+            rotulo = ferramenta.nome if ferramenta.abrir in janelas else ferramenta.abrir
+            if st.button(f"Abrir {rotulo}", key=f"ajuda_ir_{ferramenta.nome}"):
+                if ferramenta.abrir in janelas:
+                    janelas[ferramenta.abrir]()
+                else:
+                    st.session_state.active_module = ferramenta.abrir
+                    st.rerun()
+
+
+# ---------------------------------------------------------------------------
 # Acesso: login, cadastro do escritório (1º acesso) e carregamento do estado salvo.
 # Nada do app aparece antes disso; os dados de exemplo inicializados acima são
 # substituídos pelos dados salvos do escritório (ou por valores vazios, numa conta nova).
 # ---------------------------------------------------------------------------
 
 def _padroes_estado(perfil: dict, usuario: dict) -> dict[str, Callable]:
-    def _auth_credenciais_vazias() -> list[dict]:
-        modelos = st.session_state.get("auth_credenciais") or []
-        return [
-            {**item, "valor": "", "usuario": usuario["email"] if item.get("chave") == "E-mail" else ""}
-            for item in copy.deepcopy(modelos)
-        ]
-
     extras = st.session_state.get(telas_acesso.EXTRAS_PRIMEIRO_ACESSO) or {}
 
     def _cnpjs_iniciais() -> list[dict]:
@@ -3534,9 +3720,11 @@ def _padroes_estado(perfil: dict, usuario: dict) -> dict[str, Callable]:
             "email": usuario["email"],
             "logo": extras.get("logo"),
         },
-        "email_template": lambda: copy.deepcopy(EMAIL_TEMPLATE_PADRAO),
+        "email_template": lambda: None,
+        "modelos_link": lambda: modelos_email.iniciais("modelos_link", st.session_state.email_template),
+        "modelos_movimentacao": lambda: modelos_email.iniciais("modelos_movimentacao"),
         "alerta_vencimento_dias": lambda: 10,
-        "auth_credenciais": _auth_credenciais_vazias,
+        "prazo_sem_consulta_dias": lambda: 5,
         "email_sender_config": lambda: {"oauth_account": None},
         "color_palette": lambda: PALETA_PADRAO,
         "notifications_enabled": lambda: True,
@@ -3610,6 +3798,8 @@ with st.sidebar:
 
     st.divider()
 
+    if st.session_state.active_module == "Autenticações" and not _autenticacoes_visivel():
+        st.session_state.active_module = "Links e E-mails"  # aba oculta: o e-mail fica em Links e E-mails
     _active_module = st.session_state.active_module
 
     if st.button(
@@ -3661,7 +3851,7 @@ with st.sidebar:
         st.session_state.active_module = "Links e E-mails"
         st.rerun()
 
-    if st.button(
+    if _autenticacoes_visivel() and st.button(
         ":material/key: Autenticações",
         key="nav_auth_button",
         type="primary" if _active_module == "Autenticações" else "secondary",
@@ -3671,16 +3861,22 @@ with st.sidebar:
         st.rerun()
 
     if st.button(
-        ":material/menu_book: Tutorial",
-        key="nav_tutorial_button",
-        type="primary" if _active_module == "Tutorial" else "secondary",
+        ":material/help: Ajuda",
+        key="nav_ajuda_button",
+        type="primary" if _active_module == "Ajuda" else "secondary",
         use_container_width=True,
     ):
-        st.session_state.active_module = "Tutorial"
+        st.session_state.active_module = "Ajuda"
         st.rerun()
 
-    if st.button(":material/settings: Configurações", key="nav_settings_button", use_container_width=True):
-        show_settings_dialog()
+    if st.button(
+        ":material/settings: Configurações",
+        key="nav_settings_button",
+        type="primary" if _active_module == "Configurações" else "secondary",
+        use_container_width=True,
+    ):
+        st.session_state.active_module = "Configurações"
+        st.rerun()
 
     st.divider()
     st.caption("AMBIENTE PILOTO")
@@ -3822,13 +4018,7 @@ elif module == "Painel Geral":
                 busca_publica_url=tcu_pesquisa_publica_url(item["number"]),
             )
         else:
-            show_movimentacoes_dialog(
-                f"{item['org']} · {item['number']}",
-                movimentacoes_sei_processo(item),
-                ultima_atualizacao=item.get("last_query"),
-                consultar_link=sei_consultar_link(item),
-                consultar_proc=item,
-            )
+            abrir_movimentacoes_sei(item)
 
     _painel_tabs = st.tabs(["Processos", "CNPJ"] if conector_ativo("DJe") else ["Processos"])
     painel_tab_processos = _painel_tabs[0]
@@ -4350,14 +4540,7 @@ elif module == "Monitoramento":
                         disabled=not selected_rows,
                         use_container_width=True,
                     ):
-                        selected_proc = filtered_all[selected_rows[0]]
-                        show_movimentacoes_dialog(
-                            f"{selected_proc['org']} · {selected_proc['number']}",
-                            movimentacoes_sei_processo(selected_proc),
-                            ultima_atualizacao=selected_proc.get("last_query"),
-                            consultar_link=sei_consultar_link(selected_proc),
-                            consultar_proc=selected_proc,
-                        )
+                        abrir_movimentacoes_sei(filtered_all[selected_rows[0]])
 
             for sei_org_tab, sei_org_name in zip(sei_cons_tabs[1:], st.session_state.sei_orgaos):
                 with sei_org_tab:
@@ -4404,6 +4587,8 @@ elif module == "Monitoramento":
                                 )
                             else:
                                 status("Link de acesso não cadastrado para este processo. Cadastre em Links e E-mails.", "warn")
+
+                        _atualizar_e_informar_sei(proc, "aba")
 
                         ultima_data, ultima_descricao = ultima_movimentacao_sei(proc)
                         last_query = proc.get("last_query")
@@ -4585,11 +4770,13 @@ elif module == "Monitoramento":
                         status("Nenhuma movimentação do Conecta TCU importada ainda.", "warn")
 
 elif module == "Cadastro":
+    # CNPJ só é monitorado pelo DJe.
+    _alvo_cadastro = "dos processos já existentes" + (" ou dos CNPJs" if conector_ativo("DJe") else "")
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
         '<h1>Cadastro.</h1>'
-        '<div class="lede">Cadastre processos e CNPJs monitorados de qualquer sistema, tudo em um único lugar.</div>'
+        f'<div class="lede">Informe os dados {_alvo_cadastro} que o escritório quer monitorar. '
         '</div></div>',
         unsafe_allow_html=True,
     )
@@ -4617,7 +4804,6 @@ elif module == "Cadastro":
         cad_tab_cnpj, cad_tab_cnj = st.tabs(["CNPJ", "Processos"])
 
         with cad_tab_cnj:
-            st.session_state.setdefault("processo_delete_open", False)
             st.session_state.setdefault("processo_filters", {"orgaos": []})
 
             processo_toolbar = st.container(key="processo_toolbar")
@@ -4651,7 +4837,7 @@ elif module == "Cadastro":
                     selection_mode="single-row",
                     key="processo_table",
                 )
-                st.caption("Clique em uma linha para selecioná-la e habilitar o ícone de edição acima.")
+                st.caption("Selecione uma linha para editar ou excluir.")
                 processo_selected_rows = (
                     processo_selection.get("selection", {}).get("rows", []) if processo_selection else []
                 )
@@ -4668,30 +4854,11 @@ elif module == "Cadastro":
                     p = filtered_processes[processo_selected_rows[0]]
                     orig_index_by_number = {item["number"]: i for i, item in enumerate(st.session_state.processes)}
                     show_edit_process_dialog(orig_index_by_number[p["number"]])
-                if st.button(":material/delete:", key="toolbar_delete_processo", help="Excluir"):
-                    st.session_state.processo_delete_open = not st.session_state.processo_delete_open
-
-            if st.session_state.processo_delete_open and st.session_state.processes:
-                delete_options = [f"{item['label']} · {item['number']}" for item in st.session_state.processes]
-                del_col, confirm_col = st.columns([3, 1])
-                with del_col:
-                    delete_choice = st.selectbox(
-                        "Selecionar processo para excluir", delete_options, label_visibility="collapsed", key="processo_delete_select"
-                    )
-                with confirm_col:
-                    if st.button("Excluir", key="processo_delete_confirm", use_container_width=True):
-                        idx = delete_options.index(delete_choice)
-                        removed = st.session_state.processes.pop(idx)
-                        if st.session_state.process_number == removed["number"]:
-                            st.session_state.process_number = (
-                                st.session_state.processes[0]["number"] if st.session_state.processes else ""
-                            )
-                        st.session_state.processo_delete_open = False
-                        st.success("Processo removido.")
-                        st.rerun()
+                _sel = filtered_processes[processo_selected_rows[0]] if processo_selected_rows else None
+                _botao_excluir("toolbar_delete_processo", _sel,
+                               f"{_sel['label']} · {_sel['number']}" if _sel else "", "processes", "Processo excluído.")
 
         with cad_tab_cnpj:
-            st.session_state.setdefault("cnpj_delete_open", False)
 
             cnpj_toolbar = st.container(key="cnpj_toolbar")
             cnpj_selected_rows: list[int] = []
@@ -4717,7 +4884,7 @@ elif module == "Cadastro":
                     selection_mode="single-row",
                     key="cnpj_table",
                 )
-                st.caption("Clique em uma linha para selecioná-la e habilitar o ícone de edição acima.")
+                st.caption("Selecione uma linha para editar ou excluir.")
                 cnpj_selected_rows = cnpj_selection.get("selection", {}).get("rows", []) if cnpj_selection else []
 
             with cnpj_toolbar:
@@ -4729,25 +4896,10 @@ elif module == "Cadastro":
                     item = filtered_cnpjs[cnpj_selected_rows[0]]
                     orig_index_by_cnpj = {c["cnpj"]: i for i, c in enumerate(st.session_state.monitored_cnpjs)}
                     show_edit_cnpj_dialog(orig_index_by_cnpj[item["cnpj"]])
-                if st.button(":material/delete:", key="toolbar_delete_cnpj", help="Excluir"):
-                    st.session_state.cnpj_delete_open = not st.session_state.cnpj_delete_open
-
-            if st.session_state.cnpj_delete_open and st.session_state.monitored_cnpjs:
-                cnpj_delete_options = [
-                    f"{item['label']} · {format_cnpj_br(item['cnpj'])}" for item in st.session_state.monitored_cnpjs
-                ]
-                cnpj_del_col, cnpj_confirm_col = st.columns([3, 1])
-                with cnpj_del_col:
-                    cnpj_delete_choice = st.selectbox(
-                        "Selecionar CNPJ para excluir", cnpj_delete_options, label_visibility="collapsed", key="cnpj_delete_select"
-                    )
-                with cnpj_confirm_col:
-                    if st.button("Excluir", key="cnpj_delete_confirm", use_container_width=True):
-                        idx = cnpj_delete_options.index(cnpj_delete_choice)
-                        st.session_state.monitored_cnpjs.pop(idx)
-                        st.session_state.cnpj_delete_open = False
-                        st.success("CNPJ removido.")
-                        st.rerun()
+                _sel = filtered_cnpjs[cnpj_selected_rows[0]] if cnpj_selected_rows else None
+                _botao_excluir("toolbar_delete_cnpj", _sel,
+                               f"{_sel['label']} · {format_cnpj_br(_sel['cnpj'])}" if _sel else "",
+                               "monitored_cnpjs", "CNPJ excluído.")
 
     elif cadastro_sistema == "SEI":
         SEI_CAD_TODOS = "Todos os processos"
@@ -4755,7 +4907,6 @@ elif module == "Cadastro":
         sei_cad_org_tabs = st.tabs(sei_cad_tab_labels)
 
         with sei_cad_org_tabs[0]:
-            st.session_state.setdefault("sei_delete_open_todos", False)
             st.session_state.setdefault("sei_filters_todos", {"formas_acesso": [], "orgaos": []})
 
             sei_toolbar_todos = st.container(key="sei_toolbar_todos")
@@ -4797,7 +4948,7 @@ elif module == "Cadastro":
                         "Abrir": st.column_config.LinkColumn("Abrir", display_text="Abrir ↗", width="small"),
                     },
                 )
-                st.caption("Clique em uma linha para selecioná-la e habilitar o ícone de edição acima.")
+                st.caption("Selecione uma linha para editar ou excluir.")
                 sei_selected_rows_todos = sei_selection_todos.get("selection", {}).get("rows", []) if sei_selection_todos else []
 
             with sei_toolbar_todos:
@@ -4812,34 +4963,13 @@ elif module == "Cadastro":
                     proc = filtered_processes_todos[sei_selected_rows_todos[0]]
                     orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.sei_processes)}
                     show_edit_sei_process_dialog(orig_index_by_id[id(proc)])
-                if st.button(":material/delete:", key="toolbar_delete_sei_todos_cad", help="Excluir"):
-                    st.session_state["sei_delete_open_todos"] = not st.session_state["sei_delete_open_todos"]
-
-            if st.session_state["sei_delete_open_todos"] and st.session_state.sei_processes:
-                sei_delete_options_todos = [
-                    f"{p['org']} · {p['number']} · {p.get('interessado') or 'sem interessado'}"
-                    for p in st.session_state.sei_processes
-                ]
-                sei_del_col_todos, sei_confirm_col_todos = st.columns([3, 1])
-                with sei_del_col_todos:
-                    sei_delete_choice_todos = st.selectbox(
-                        "Selecionar processo para excluir",
-                        sei_delete_options_todos,
-                        label_visibility="collapsed",
-                        key="sei_delete_select_todos",
-                    )
-                with sei_confirm_col_todos:
-                    if st.button("Excluir", key="sei_delete_confirm_todos", use_container_width=True):
-                        proc_to_remove = st.session_state.sei_processes[sei_delete_options_todos.index(sei_delete_choice_todos)]
-                        st.session_state.sei_processes.remove(proc_to_remove)
-                        st.session_state["sei_delete_open_todos"] = False
-                        st.success("Processo removido.")
-                        st.rerun()
+                _sel = filtered_processes_todos[sei_selected_rows_todos[0]] if sei_selected_rows_todos else None
+                _botao_excluir("toolbar_delete_sei_todos_cad", _sel,
+                               f"{_sel['org']} · {_sel['number']}" if _sel else "", "sei_processes", "Processo excluído.")
 
         for sei_org_tab, sei_org_name in zip(sei_cad_org_tabs[1:-1], st.session_state.sei_orgaos):
             with sei_org_tab:
                 org_processes = [p for p in st.session_state.sei_processes if p["org"] == sei_org_name]
-                st.session_state.setdefault(f"sei_delete_open_{sei_org_name}", False)
                 st.session_state.setdefault(f"sei_filters_{sei_org_name}", {"formas_acesso": []})
 
                 sei_toolbar = st.container(key=f"sei_toolbar_{sei_org_name}")
@@ -4876,7 +5006,7 @@ elif module == "Cadastro":
                             "Abrir": st.column_config.LinkColumn("Abrir", display_text="Abrir ↗", width="small"),
                         },
                     )
-                    st.caption("Clique em uma linha para selecioná-la e habilitar o ícone de edição acima.")
+                    st.caption("Selecione uma linha para editar ou excluir.")
                     sei_selected_rows = sei_selection.get("selection", {}).get("rows", []) if sei_selection else []
 
                 with sei_toolbar:
@@ -4891,28 +5021,10 @@ elif module == "Cadastro":
                         proc = filtered_processes[sei_selected_rows[0]]
                         orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.sei_processes)}
                         show_edit_sei_process_dialog(orig_index_by_id[id(proc)])
-                    if st.button(":material/delete:", key=f"toolbar_delete_sei_{sei_org_name}", help="Excluir"):
-                        st.session_state[f"sei_delete_open_{sei_org_name}"] = not st.session_state[f"sei_delete_open_{sei_org_name}"]
-
-                if st.session_state[f"sei_delete_open_{sei_org_name}"] and org_processes:
-                    sei_delete_options = [
-                        f"{p['number']} · {p.get('interessado') or 'sem interessado'}" for p in org_processes
-                    ]
-                    sei_del_col, sei_confirm_col = st.columns([3, 1])
-                    with sei_del_col:
-                        sei_delete_choice = st.selectbox(
-                            "Selecionar processo para excluir",
-                            sei_delete_options,
-                            label_visibility="collapsed",
-                            key=f"sei_delete_select_{sei_org_name}",
-                        )
-                    with sei_confirm_col:
-                        if st.button("Excluir", key=f"sei_delete_confirm_{sei_org_name}", use_container_width=True):
-                            proc_to_remove = org_processes[sei_delete_options.index(sei_delete_choice)]
-                            st.session_state.sei_processes.remove(proc_to_remove)
-                            st.session_state[f"sei_delete_open_{sei_org_name}"] = False
-                            st.success("Processo removido.")
-                            st.rerun()
+                    _sel = filtered_processes[sei_selected_rows[0]] if sei_selected_rows else None
+                    _botao_excluir(f"toolbar_delete_sei_{sei_org_name}", _sel,
+                                   f"{_sel['org']} · {_sel['number']}" if _sel else "", "sei_processes",
+                                   "Processo excluído.")
 
         with sei_cad_org_tabs[-1]:
             st.markdown('<div class="eyebrow">Adicionar novo órgão</div>', unsafe_allow_html=True)
@@ -4920,7 +5032,6 @@ elif module == "Cadastro":
                 show_add_sei_orgao_dialog()
 
     elif cadastro_sistema == "TCU":
-        st.session_state.setdefault("tcu_delete_open", False)
         st.session_state.setdefault("tcu_filters", {"tipos": []})
 
         tcu_toolbar = st.container(key="tcu_toolbar")
@@ -4932,7 +5043,7 @@ elif module == "Cadastro":
             TCU_PUSH_CADASTRO_URL,
             help=(
                 "Abre o site do TCU para cadastrar o acompanhamento processual (Push) — feito uma vez por "
-                "processo, com login gov.br, apontando para o e-mail conectado em Autenticações."
+                "processo, com login gov.br, apontando para o e-mail conectado em Links e E-mails."
             ),
         )
 
@@ -4961,7 +5072,7 @@ elif module == "Cadastro":
                 selection_mode="single-row",
                 key="tcu_table",
             )
-            st.caption("Clique em uma linha para selecioná-la e habilitar o ícone de edição acima.")
+            st.caption("Selecione uma linha para editar ou excluir.")
             tcu_selected_rows = tcu_selection.get("selection", {}).get("rows", []) if tcu_selection else []
 
         with tcu_toolbar:
@@ -4975,44 +5086,28 @@ elif module == "Cadastro":
                 proc = filtered_tcu_processes[tcu_selected_rows[0]]
                 orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.tcu_processes)}
                 show_edit_tcu_process_dialog(orig_index_by_id[id(proc)])
-            if st.button(":material/delete:", key="toolbar_delete_tcu", help="Excluir"):
-                st.session_state.tcu_delete_open = not st.session_state.tcu_delete_open
-
-        if st.session_state.tcu_delete_open and st.session_state.tcu_processes:
-            tcu_delete_options = [
-                f"{p['number']} · {p.get('interessado') or 'sem interessado'}" for p in st.session_state.tcu_processes
-            ]
-            tcu_del_col, tcu_confirm_col = st.columns([3, 1])
-            with tcu_del_col:
-                tcu_delete_choice = st.selectbox(
-                    "Selecionar processo para excluir",
-                    tcu_delete_options,
-                    label_visibility="collapsed",
-                    key="tcu_delete_select",
-                )
-            with tcu_confirm_col:
-                if st.button("Excluir", key="tcu_delete_confirm", use_container_width=True):
-                    idx = tcu_delete_options.index(tcu_delete_choice)
-                    st.session_state.tcu_processes.pop(idx)
-                    st.session_state.tcu_delete_open = False
-                    st.success("Processo removido.")
-                    st.rerun()
+            _sel = filtered_tcu_processes[tcu_selected_rows[0]] if tcu_selected_rows else None
+            _botao_excluir("toolbar_delete_tcu", _sel, f"Processo {_sel['number']}" if _sel else "",
+                           "tcu_processes", "Processo excluído.")
 
 elif module == "Links e E-mails":
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
         '<h1>Links e E-mails.</h1>'
-        '<div class="lede">Controle central dos links de acesso, do prazo de validade de cada credencial usada '
-        'pelos conectores (SEI, DET e demais órgãos) e do e-mail remetente das solicitações de renovação.</div>'
+        '<div class="lede">Links de acesso, prazos de validade e pedidos de renovação.</div>'
         '</div></div>',
         unsafe_allow_html=True,
     )
 
+    st.markdown('<div class="eyebrow">PROVEDOR DE E-MAIL</div>', unsafe_allow_html=True)
+    st.caption("Conecte-se ao seu provedor de e-mail para permitir o envio de e-mails automáticos para o "
+               "vencimento de links e credenciais.")
+    _secao_conta_google()
+
     st.session_state.setdefault("cred_filters", {"orgaos": []})
 
     st.markdown('<div class="eyebrow">LINKS CADASTRADOS</div>', unsafe_allow_html=True)
-    st.caption("Cadastre, edite e monitore Links de acesso a processos restritos pela tabela abaixo.")
 
     # Container declarado aqui, mas preenchido só depois da tabela (abaixo), para o lápis
     # de editar já nascer sabendo qual linha está selecionada.
@@ -5064,256 +5159,62 @@ elif module == "Links e E-mails":
             disabled=not cred_selected_rows,
         ):
             show_edit_credencial_dialog(filtered_creds[cred_selected_rows[0]][0])
+        _sel = filtered_creds[cred_selected_rows[0]][1] if cred_selected_rows else None
+        _botao_excluir("toolbar_delete_cred", _sel,
+                       (_sel.get("nome") or f"{_sel['org']} · {_sel.get('processo') or 'Geral'}") if _sel else "",
+                       "credenciais", "Link excluído.")
 
-    st.markdown('<div class="eyebrow">E-MAIL PADRÃO DE SOLICITAÇÃO DE RENOVAÇÃO</div>', unsafe_allow_html=True)
-    st.caption(
-        "Este é o e-mail usado quando você clica em \"Solicitar novo link\" no Painel Geral — um e-mail é gerado "
-        "separadamente para cada processo. O envio é semiautomático: você revisa o texto e os destinatários antes "
-        "de confirmar o envio. Placeholders disponíveis: {processo}, {orgao}, {link}, {validade}, {status} (ex.: "
-        "\"vencido há 8 dia(s)\"), {usuario}, {escritorio}."
-    )
-    with st.form("email_template_form"):
-        template_assunto = st.text_input(
-            "Assunto", value=st.session_state.email_template["assunto"], key="email_template_assunto_input"
-        )
-        template_corpo = st.text_area(
-            "Corpo", value=st.session_state.email_template["corpo"], height=220, key="email_template_corpo_input"
-        )
-        save_template = st.form_submit_button("Salvar e-mail padrão", use_container_width=True)
-    if save_template:
-        if not template_assunto.strip() or not template_corpo.strip():
-            st.warning("Informe o assunto e o corpo do e-mail.")
-        else:
-            st.session_state.email_template = {"assunto": template_assunto.strip(), "corpo": template_corpo}
-            st.success("E-mail padrão atualizado.")
-            st.rerun()
+    st.markdown('<div class="eyebrow">PEDIDO DE NOVO LINK</div>', unsafe_allow_html=True)
+    if st.button(":material/forward_to_inbox: Solicitar novo link", key="abrir_solicitar_link",
+                 disabled=not any(item.get("link") for item in st.session_state.credenciais)):
+        show_solicitar_link_dialog(escolher=True)
+
+    st.markdown('<div class="eyebrow">E-MAILS PADRÃO</div>', unsafe_allow_html=True)
+    st.caption("Crie um e-mail para cada cliente ou órgão. Na hora de enviar, você escolhe um da lista.")
+    modelos_tab_link, modelos_tab_mov = st.tabs(["Pedido de link", "Aviso de movimentações"])
+    with modelos_tab_link:
+        render_modelos_email("modelos_link")
+    with modelos_tab_mov:
+        render_modelos_email("modelos_movimentacao")
 
 elif module == "Autenticações":
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
         '<h1>Autenticações.</h1>'
-        '<div class="lede">Contas e credenciais que você cadastra e mantém para acessar os sistemas externos.</div>'
+        '<div class="lede">A conta de e-mail que envia os pedidos de novos links de acesso.</div>'
         '</div></div>',
         unsafe_allow_html=True,
     )
 
-    st.markdown('<div class="eyebrow">CONTA GOOGLE (LOGIN)</div>', unsafe_allow_html=True)
-    _remetente = st.session_state.firm_profile.get("email") or ""
-    if _remetente:
-        status(f"E-mail do escritório (cadastrado no Perfil): {html.escape(_remetente)}", "ok")
-    else:
-        status("Nenhum e-mail cadastrado no Perfil do escritório ainda. Cadastre em Perfil do escritório, na tela inicial.", "warn")
+    st.markdown('<div class="eyebrow">PROVEDOR DE E-MAIL</div>', unsafe_allow_html=True)
+    _secao_conta_google()
 
-    if not is_gmail_address(_remetente):
-        status(
-            "O e-mail acima não é do Gmail, então o login com Google não se aplica — não é possível conectar uma "
-            "conta que não seja @gmail.com. Ao clicar em \"Solicitar novo link\", a solicitação de cada processo "
-            "abre pronta no Gmail, Outlook ou no seu app de e-mail padrão para você enviar manualmente.",
-            "neutral",
-        )
-    else:
-        _oauth_connected = bool(st.session_state.email_sender_config.get("oauth_account"))
-        if _oauth_connected:
-            _conta_conectada = st.session_state.email_sender_config.get("conta")
-            status(
-                f"Conta Google conectada{' (' + html.escape(_conta_conectada) + ')' if _conta_conectada else ''}. "
-                "O envio de \"Solicitar novo link\" acontece automaticamente.",
-                "ok",
-            )
-            if _conta_conectada and _conta_conectada.lower() != _remetente.strip().lower():
-                status(
-                    f"Os e-mails saem como {html.escape(_conta_conectada)}, a conta autorizada no Google — "
-                    "diferente do e-mail do Perfil do escritório.",
-                    "warn",
-                )
-            if conector_ativo("TCU") and not gmail_pode_ler_caixa():
-                st.caption("A leitura dos e-mails de push do TCU não foi autorizada. Para ativá-la, desconecte e "
-                           "conecte de novo marcando essa opção.")
-            if st.button("Desconectar conta Google", key="oauth_google_disconnect_button"):
-                desconectar_conta_google()
-                st.rerun()
-        else:
-            status("Conecte sua conta Google para permitir o envio automático via Gmail.", "warn")
-            _client_ready = gmail_oauth.configurado()
-            if not _client_ready:
-                status(
-                    "Credenciais do app Google ainda não configuradas pelo administrador do sistema.",
-                    "neutral",
-                )
-            _ler_caixa = conector_ativo("TCU") and st.checkbox(
-                "Também ler os e-mails de push do TCU",
-                key="oauth_google_ler_caixa",
-                help="Dá ao gestorjus acesso de leitura à caixa do Gmail, para importar as movimentações "
-                     "que o TCU manda por e-mail. Sem isso, o app só envia e-mails.",
-            )
-            _url_google = _link_conectar_gmail(_ler_caixa) if _client_ready else None
-            st.link_button(
-                ":material/login: Conectar com Google",
-                _url_google or "about:blank",
-                disabled=not _url_google,
-                help="Abre o Google numa aba nova para você autorizar o envio. Depois, volte a esta aba."
-                if _url_google else "Credenciais do app Google não configuradas.",
-                use_container_width=True,
-            )
-            if _url_google:
-                _aguardar_conexao_gmail()
-
-    st.markdown('<div class="eyebrow">CREDENCIAIS</div>', unsafe_allow_html=True)
-    st.caption(
-        "Cadastre aqui as demais autenticações que você usa no dia a dia: e-mail, SEI, GOV.br, chaves de API "
-        "(DataJud, DJEN, DJe, TCU) e qualquer outro órgão que vier a ser integrado. No campo \"Chave\", use apenas "
-        "um identificador — não é preciso saber o nome técnico usado no sistema."
-    )
-
-    auth_toolbar = st.container(key="auth_toolbar")
-    auth_selected_rows: list[int] = []
-
-    if not st.session_state.auth_credenciais:
-        status("Nenhuma autenticação cadastrada ainda.", "warn")
-    else:
-        auth_table_rows = [
-            {
-                "Chave": item.get("chave") or "—",
-                "Sistema/Órgão": item.get("sistema") or "—",
-                "Usuário/Login": item.get("usuario") or "—",
-                "Senha/Chave": mask_secret(item.get("valor")),
-                "Observação": item.get("observacao") or "—",
-            }
-            for item in st.session_state.auth_credenciais
-        ]
-        auth_selection = st.dataframe(
-            auth_table_rows,
-            use_container_width=True,
-            hide_index=True,
-            on_select="rerun",
-            selection_mode="single-row",
-            key="auth_table",
-        )
-        auth_selected_rows = auth_selection.get("selection", {}).get("rows", []) if auth_selection else []
-
-    with auth_toolbar:
-        if st.button(":material/add:", key="toolbar_add_auth", help="Cadastrar autenticação"):
-            show_add_auth_dialog()
-        if st.button(
-            ":material/edit:", key="toolbar_edit_auth", help="Editar ou remover autenticação",
-            disabled=not auth_selected_rows,
-        ):
-            show_edit_auth_dialog(auth_selected_rows[0])
-
-elif module == "Tutorial":
+elif module == "Ajuda":
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
-        '<h1>Tutorial.</h1>'
-        '<div class="lede">Como o gestorjus consulta cada sistema — os três modelos de consulta usados hoje, '
-        'e qual órgão/plataforma usa cada um.</div>'
+        '<h1>Ajuda.</h1>'
+        '<div class="lede">Veja cada tarefa passo a passo ou consulte o guia de cada ferramenta.</div>'
         '</div></div>',
         unsafe_allow_html=True,
     )
+    ajuda_tab_tutoriais, ajuda_tab_documentacao = st.tabs(["Tutoriais", "Documentação"])
+    with ajuda_tab_tutoriais:
+        render_tutoriais()
+    with ajuda_tab_documentacao:
+        render_documentacao()
 
-    _conectores_inativos = [p for p in PLATAFORMAS if not conector_ativo(p)]
-    if _conectores_inativos:
-        status(
-            "Nesta versão estão desativados os conectores: " + ", ".join(_conectores_inativos)
-            + ". O tutorial abaixo descreve todos os modelos de consulta previstos.",
-            "neutral",
-        )
-
-    st.markdown('<div class="eyebrow">RESUMO POR PLATAFORMA</div>', unsafe_allow_html=True)
-    st.dataframe(
-        [
-            {"Plataforma": "DJe", "Modelo de consulta": "API", "Situação": "Em produção (DataJud + DJEN)"},
-            {"Plataforma": "TCU", "Modelo de consulta": "Push", "Situação": "Em produção"},
-            {"Plataforma": "TCU", "Modelo de consulta": "Monitoramento assistido · colagem inteligente", "Situação": "Em produção, como complemento ao Push"},
-            {"Plataforma": "SEI", "Modelo de consulta": "Monitoramento assistido · extensão", "Situação": "Em produção; colagem/extensão ainda não implementadas"},
-            {"Plataforma": "DET", "Modelo de consulta": "Monitoramento assistido", "Situação": "Interface ainda não implementada nesta versão"},
-        ],
-        use_container_width=True,
-        hide_index=True,
+elif module == "Configurações":
+    st.markdown(
+        '<div class="hero"><div>'
+        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
+        '<h1>Configurações.</h1>'
+        '<div class="lede">A sua conta, os dados do escritório, os alertas e a aparência.</div>'
+        '</div></div>',
+        unsafe_allow_html=True,
     )
-
-    st.markdown('<div class="eyebrow" style="margin-top:1.6rem;">OS TRÊS MODELOS DE CONSULTA</div>', unsafe_allow_html=True)
-
-    tutorial_tab_api, tutorial_tab_push, tutorial_tab_assistido = st.tabs(
-        ["API", "Push", "Monitoramento assistido"]
-    )
-
-    with tutorial_tab_api:
-        st.markdown(
-            "**O que é:** o gestorjus fala diretamente com um endpoint oficial (HTTP/JSON) do órgão e recebe "
-            "os dados já estruturados, sob demanda, sem intervenção manual e sem precisar abrir nenhum portal."
-        )
-        st.markdown(
-            "**Onde é usado hoje:** aba DJe (DataJud do CNJ, para movimentações processuais, e DJEN — Diário de "
-            "Justiça Eletrônico Nacional, para publicações) e aba TCU (busca pública por número de processo)."
-        )
-        st.markdown(
-            "**Como funciona no app:** ao clicar em \"Consultar movimentações\", o gestorjus monta a requisição "
-            "(número CNJ, período, CNPJ/razão social etc.), envia para o endpoint público correspondente e "
-            "transforma o JSON de resposta em uma tabela cronológica. Como são APIs públicas, nenhuma senha do "
-            "usuário é pedida ou armazenada para esta consulta."
-        )
-        status(
-            "Limitação observada: o DJEN restringe requisições a endereços IP localizados no Brasil. Em um "
-            "ambiente hospedado fora do país — como este protótipo — a consulta automática ao DJEN falha; o "
-            "gestorjus detecta isso e exibe um aviso explicativo com dados ilustrativos no lugar, em vez de um "
-            "erro técnico (veja a aba Monitoramento → DJe). O mesmo código volta a consultar dados reais ao "
-            "publicar em um servidor com IP brasileiro.",
-            "neutral",
-        )
-
-    with tutorial_tab_push:
-        st.markdown(
-            "**O que é:** em vez do gestorjus ir buscar ativamente, o próprio órgão empurra (\"push\") a "
-            "notificação de cada nova movimentação para uma caixa de e-mail cadastrada. O app lê essa caixa e "
-            "extrai os dados estruturados de cada mensagem."
-        )
-        st.markdown(
-            "**Onde é usado hoje:** aba TCU, serviço oficial \"Acompanhamento processual (Push)\"."
-        )
-        st.markdown(
-            "**Como funciona no app:** o escritório cadastra, uma única vez e diretamente no site do TCU (login "
-            "gov.br), os processos de interesse apontando para o e-mail conectado ao gestorjus em Autenticações. "
-            "A partir daí, toda nova movimentação chega automaticamente por e-mail. Ao clicar em \"Sincronizar\", "
-            "o gestorjus lê a caixa do Gmail conectado via OAuth, reconhece os e-mails de Acompanhamento "
-            "processual e importa data, descrição, relator e interessados de cada movimentação — sem exigir login "
-            "no site do TCU a cada consulta."
-        )
-        status(
-            "Pré-requisito: conectar uma conta Google (Gmail) em Autenticações. O cadastro inicial do Push para "
-            "cada processo ainda precisa ser feito manualmente, uma vez, no site do TCU.",
-            "neutral",
-        )
-
-    with tutorial_tab_assistido:
-        st.markdown(
-            "**O que é:** para sistemas que não têm API pública, a consulta continua começando de forma manual — "
-            "abrir o portal do próprio órgão — mas o gestorjus reduz o trabalho de duas formas complementares:"
-        )
-        st.markdown(
-            "1. **Colagem inteligente:** o usuário seleciona e copia o histórico exibido na tela do portal (por "
-            "exemplo, a aba HISTÓRICO do Conecta TCU) e cola num campo do gestorjus. Um interpretador reconhece o "
-            "padrão \"DD/MM/AAAA HH:MM:SS - descrição\" de cada linha e organiza tudo automaticamente numa tabela, "
-            "sem digitação manual.\n"
-            "2. **Extensão de navegador (planejada):** uma extensão instalada no navegador do usuário capturaria "
-            "automaticamente os dados exibidos na página do portal durante a consulta manual (por exemplo, no "
-            "SEI) e os enviaria para o gestorjus — eliminando até a etapa de copiar e colar."
-        )
-        st.markdown(
-            "**Onde é usado hoje:** aba SEI (o app abre o link de acesso externo cadastrado para o processo no "
-            "portal do órgão emissor; a colagem inteligente e a extensão ainda não foram implementadas para o "
-            "SEI) e aba TCU → Conecta TCU (colagem inteligente já disponível, como complemento ao Push, para "
-            "trazer o histórico completo que exige login). O DET (Domicílio Eletrônico Trabalhista) também se "
-            "enquadra nesse modelo — não tem API pública —, mas a interface de acesso manual ainda não foi "
-            "implementada nesta versão."
-        )
-        status(
-            "Limitação: continua exigindo acesso manual ao portal do órgão (com login, quando exigido) e depende "
-            "do formato de exportação/tela do próprio portal — mudanças de layout no portal podem exigir ajuste "
-            "no interpretador.",
-            "neutral",
-        )
+    render_configuracoes()
 
 
 # Ao fim de cada execução completa, grava no banco o que mudou.

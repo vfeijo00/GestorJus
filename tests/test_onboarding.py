@@ -103,7 +103,7 @@ def test_pular_com_dados_invalidos_nao_trava():
 
 
 def test_toda_prioridade_leva_a_um_modulo_do_app():
-    modulos = {"Painel Geral", "Monitoramento", "Cadastro", "Links e E-mails", "Autenticações", "Tutorial"}
+    modulos = {"Painel Geral", "Monitoramento", "Cadastro", "Links e E-mails", "Autenticações", "Ajuda"}
     assert {modulo for _, modulo in onboarding.PRIORIDADES.values()} <= modulos
 
 

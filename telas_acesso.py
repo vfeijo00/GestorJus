@@ -36,7 +36,7 @@ _LINK_GOOGLE = "_acesso_link_google"  # {"url": ..., "criado_em": timestamp}
 _RENOVAR_LINK_GOOGLE_SEGUNDOS = autenticacao.VALIDADE_LOGIN_GOOGLE_SEGUNDOS - 5 * 60
 
 # Logo oficial do Google ("G" colorido), como pedem as diretrizes de marca do botão de login.
-_LOGO_GOOGLE = (
+LOGO_GOOGLE = (
     '<svg viewBox="0 0 48 48" width="18" height="18" aria-hidden="true">'
     '<path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 '
     '6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>'
@@ -454,7 +454,7 @@ def _botao_google() -> None:
     alvo = "_blank" if _no_streamlit_cloud() else "_top"
     st.markdown(
         f'<a class="acesso-google" href="{html.escape(url)}" target="{alvo}" rel="noopener">'
-        f"{_LOGO_GOOGLE}<span>Continuar com Google</span></a>",
+        f"{LOGO_GOOGLE}<span>Continuar com Google</span></a>",
         unsafe_allow_html=True,
     )
 
@@ -629,7 +629,7 @@ _ETAPAS_ONB = (
     ("Tamanho", "Qual é o tamanho do escritório?",
      "Escolha a faixa mais próxima — não precisa ser exato."),
     ("Atuação", "Em que vocês atuam?",
-     "Áreas e estado principal. CNPJ e OAB são opcionais."),
+     "Áreas e estado principal. O CNPJ é opcional."),
     ("Rotina", "Como é o dia a dia de vocês?",
      "Os sistemas do dia a dia, onde estão os processos e o que resolver primeiro."),
     ("Equipe", "Quem mais trabalha com você?",
@@ -638,7 +638,6 @@ _ETAPAS_ONB = (
 
 _ICONES_PRIORIDADE = {
     "carteira": ":material/folder_open:",
-    "acessos": ":material/key:",
     "monitoramento": ":material/gavel:",
     "painel": ":material/space_dashboard:",
     "alertas": ":material/notifications_active:",
@@ -658,8 +657,6 @@ def _dados_onboarding(usuario: dict) -> onboarding.DadosOnboarding:
         areas_atuacao=list(ss.get("onb_areas_atuacao") or []),
         uf=ss.get("onb_uf"),
         cnpj=ss.get("onb_cnpj") or "",
-        oab_numero=ss.get("onb_oab_numero") or "",
-        oab_uf=ss.get("onb_oab_uf"),
         sistemas=list(ss.get("onb_sistemas") or []),
         orgaos=list(ss.get("onb_orgaos") or []),
         prioridade=ss.get("onb_prioridade"),
@@ -768,22 +765,10 @@ def _etapa_onb_atuacao(dados: onboarding.DadosOnboarding, djen_ativo: bool) -> N
     _rotulo("Estado principal", dados.uf is not None)
     st.selectbox("Estado principal", onboarding.UFS, index=None, placeholder="Selecione a UF", key="onb_uf",
                  label_visibility="collapsed", persist_state="session")
-    cnpj_col, oab_col, uf_col = st.columns([1.35, 1, .7])
-    with cnpj_col:
-        _rotulo("CNPJ", onboarding.cnpj_valido(dados.cnpj), opcional=True)
-        st.text_input("CNPJ", key="onb_cnpj", placeholder="00.000.000/0000-00", label_visibility="collapsed",
-                      max_chars=18, persist_state="session")
-    with oab_col:
-        oab_ok = bool(dados.oab_numero.strip()) and not ({"oab_numero", "oab_uf"} & erros.keys())
-        _rotulo("Sua OAB", oab_ok, opcional=True)
-        st.text_input("Número da OAB", key="onb_oab_numero", placeholder="Número", label_visibility="collapsed",
-                      max_chars=10, persist_state="session")
-    with uf_col:
-        _rotulo("UF", dados.oab_uf is not None)
-        st.selectbox("UF da OAB", onboarding.UFS, index=None, placeholder="UF", key="onb_oab_uf",
-                     label_visibility="collapsed", persist_state="session")
-    for campo in ("cnpj", "oab_numero", "oab_uf"):
-        _erro_campo(erros.get(campo))
+    _rotulo("CNPJ", onboarding.cnpj_valido(dados.cnpj), opcional=True)
+    st.text_input("CNPJ", key="onb_cnpj", placeholder="00.000.000/0000-00", label_visibility="collapsed",
+                  max_chars=18, persist_state="session")
+    _erro_campo(erros.get("cnpj"))
     if djen_ativo and onboarding.cnpj_valido(dados.cnpj):
         with st.container(key="onb_monitorar_cnpj_wrap"):
             st.toggle("Acompanhar as publicações deste CNPJ no Diário (DJEN)", value=True,
@@ -902,8 +887,8 @@ def _cartao_onboarding(usuario: dict, djen_ativo: bool) -> None:
             if etapa == 0 and not dados.nome_escritorio.strip():
                 st.session_state[_ONB_TENTOU_AVANCAR] = True
                 st.rerun(scope="fragment")
-            elif etapa == 2 and {"cnpj", "oab_numero", "oab_uf"} & erros.keys():
-                pass  # os erros já aparecem embaixo de cada campo
+            elif etapa == 2 and "cnpj" in erros:
+                pass  # o erro já aparece embaixo do campo
             elif etapa == 4 and "convites" in erros:
                 pass
             elif ultima:

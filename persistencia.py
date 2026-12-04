@@ -46,9 +46,11 @@ CHAVES_ESCRITORIO = (
     "tcu_push_processed_ids",
     # Escritório e configurações
     "firm_profile",
-    "email_template",
+    "email_template",  # o texto único de antes; vira o 1º de modelos_link
+    "modelos_link",
+    "modelos_movimentacao",
     "alerta_vencimento_dias",
-    "auth_credenciais",
+    "prazo_sem_consulta_dias",
 )
 CHAVES_USUARIO = (
     "email_sender_config",
@@ -56,7 +58,7 @@ CHAVES_USUARIO = (
     "notifications_enabled",
     "primeiros_passos_ocultos",
 )
-CHAVES_CIFRADAS = frozenset({"auth_credenciais", "email_sender_config"})
+CHAVES_CIFRADAS = frozenset({"email_sender_config"})
 
 _HASHES = "_persistencia_hashes"
 

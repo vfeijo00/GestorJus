@@ -247,6 +247,20 @@ def redefinir_senha(email: str, codigo: str, nova_senha: str) -> UsuarioAutentic
     return _usuario(resposta.user)
 
 
+def trocar_senha(email: str, atual: str, nova: str) -> None:
+    """Troca a senha de quem está logado, conferindo a atual."""
+    if problemas_senha(nova):
+        raise ErroAutenticacao(mensagem_senha_fraca(nova), "weak_password")
+    cliente = _cliente()  # o mesmo cliente guarda a sessão para trocar a senha
+    try:
+        _chamar(cliente.sign_in_with_password, {"email": email.strip(), "password": atual})
+    except ErroAutenticacao as exc:
+        if exc.codigo == "invalid_credentials":
+            raise ErroAutenticacao("A senha atual não confere.", exc.codigo) from exc
+        raise
+    _chamar(cliente.update_user, {"password": nova})
+
+
 # --------------------------------------------------------------------------- login com Google
 # Fluxo PKCE do Supabase Auth: o app cria um segredo (code_verifier), manda o navegador para o
 # Google e, na volta, troca o `code` recebido na URL pela sessão, provando que tem o segredo.

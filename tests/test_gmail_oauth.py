@@ -144,3 +144,22 @@ def test_atualizar_chave_mescla_e_grava_cifrado(monkeypatch):
     assert (gravado["esc"], gravado["dono"], gravado["usuario_id"]) == ("esc-1", "usr-1", "usr-1")
     assert gravado["dados_json"] is None
     assert persistencia.desserializar(persistencia._decifrar(gravado["dados_cifrados"])) == novo
+
+
+def test_conectar_a_conta_pede_so_a_identidade():
+    url, state = gmail_oauth.iniciar("http://localhost:8501", "esc-1", "usr-1", envio=False)
+    query = _query(url)
+    assert set(query["scope"].split()) == set(gmail_oauth.ESCOPOS_IDENTIDADE)
+    assert query["access_type"] == "online"
+    assert not gmail_oauth._fluxos[state].envio
+
+
+def test_conectar_a_conta_guarda_so_o_email(monkeypatch):
+    _, state = gmail_oauth.iniciar("http://localhost:8501", "esc-1", "usr-1", envio=False)
+    criar, _ = _flow_falso(list(gmail_oauth.ESCOPOS_IDENTIDADE), refresh_token=None, email="ana@escritorio.com.br")
+    monkeypatch.setattr(gmail_oauth, "_flow", criar)
+
+    conexao = gmail_oauth.concluir(state, "codigo")
+
+    assert conexao.config == {"conta": "ana@escritorio.com.br"}
+    assert gmail_oauth.resultado(state) == {"conta": "ana@escritorio.com.br"}

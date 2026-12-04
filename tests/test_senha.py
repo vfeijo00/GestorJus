@@ -40,3 +40,22 @@ def test_cadastro_recusa_senha_fraca_sem_chamar_o_servidor(monkeypatch):
         autenticacao.cadastrar("ana@exemplo.com", "senha123", "Ana")
     assert erro.value.codigo == "weak_password"
     assert "uma letra maiúscula" in str(erro.value)
+
+
+def test_trocar_senha_confere_a_atual(monkeypatch):
+    from types import SimpleNamespace
+
+    chamadas = []
+
+    def recusar(_dados):
+        raise autenticacao.ErroAutenticacao("E-mail ou senha inválidos.", "invalid_credentials")
+
+    cliente = SimpleNamespace(sign_in_with_password=recusar, update_user=chamadas.append)
+    monkeypatch.setattr(autenticacao, "_cliente", lambda: cliente)
+    with pytest.raises(autenticacao.ErroAutenticacao, match="senha atual"):
+        autenticacao.trocar_senha("ana@exemplo.com", "errada", "Nova@1234")
+    assert chamadas == []
+
+    cliente.sign_in_with_password = lambda dados: None
+    autenticacao.trocar_senha("ana@exemplo.com", "certa", "Nova@1234")
+    assert chamadas == [{"password": "Nova@1234"}]
