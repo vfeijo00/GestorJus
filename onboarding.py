@@ -196,9 +196,8 @@ class DadosOnboarding:
         "faixa_clientes", "areas_atuacao", "uf", "sistemas", "orgaos", "prioridade",
     )
 
-    def progresso(self) -> float:
-        preenchidos = sum(1 for campo in self.CAMPOS_PROGRESSO if _preenchido(getattr(self, campo)))
-        return preenchidos / len(self.CAMPOS_PROGRESSO)
+    def progresso(self, campos: tuple[str, ...] = CAMPOS_PROGRESSO) -> float:
+        return sum(1 for campo in campos if _preenchido(getattr(self, campo))) / len(campos)
 
     def problemas(self) -> dict[str, str]:
         """Campos preenchidos de um jeito que não dá para salvar (campo -> mensagem).

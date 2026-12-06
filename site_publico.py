@@ -157,8 +157,9 @@ RECURSOS = {
     ),
 }
 
-# Newsletter: um carrossel só, focado em direito administrativo, com as matérias e as novidades do
-# gestorjus misturadas, da mais recente para a mais antiga (a ordem sai das datas).
+# Newsletter: um carrossel só, com as matérias e as novidades do gestorjus misturadas, da mais recente
+# para a mais antiga (a ordem sai das datas). A pauta reveza três assuntos: acompanhamento de processos
+# (prazos, intimações, sistemas), direito administrativo e notícias do direito em geral.
 #
 # Matérias: cada uma é um arquivo em materias/, chamado AAAA-MM-DD-assunto.md, com um cabeçalho e o
 # texto em Markdown (## para intertítulos, **negrito**, listas com -). O cabeçalho:
@@ -177,7 +178,7 @@ RECURSOS = {
 # Cada item: (data "AAAA-MM-DD", título, resumo).
 NEWSLETTER = {
     "rotulo": "Newsletter",
-    "abertura": "O que muda no *direito administrativo* e importa para quem acompanha processos nos órgãos públicos.",
+    "abertura": "Notícias do *mundo do direito* e do acompanhamento de processos.",
     "novidades": (
         ("2026-12-01", "Resumo do dia com inteligência artificial",
          "Em estudo: um resumo em linguagem simples das movimentações do dia, com destaque para o que pede ação."),

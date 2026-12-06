@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
 from email.mime.text import MIMEText
 from pathlib import Path
-from typing import Callable, Iterable, Optional
+from typing import Callable, Optional
 
 import pandas as pd
 import streamlit as st
@@ -342,7 +342,6 @@ st.markdown(
         border-color:var(--teal) !important; }
     [data-testid="stButtonGroup"] button[data-selected="true"] p,
     [data-testid="stButtonGroup"] button[data-selected="true"] span { color:var(--teal-dark) !important; font-weight:700; }
-    .st-key-perfil_form_wrap div[data-testid="stForm"] { border:none; padding:0; background:transparent; }
 
     /* Equipe (diálogo) */
     [class*="st-key-equipe_membro_"], [class*="st-key-equipe_convite_"] { justify-content:space-between;
@@ -3177,131 +3176,44 @@ if "firm_profile" not in st.session_state:
     }
 
 
-def _opcao_ou_none(opcoes: Iterable, valor):
-    """Índice para st.selectbox (None quando o valor salvo não está entre as opções)."""
-    opcoes = list(opcoes)
-    return opcoes.index(valor) if valor in opcoes else None
-
-
 def _sou_admin() -> bool:
     return (st.session_state.get("_perfil") or {}).get("papel") == "admin"
 
 
-@dialogo("Perfil do escritório", width="large")
-def show_profile_dialog() -> None:
-    profile = st.session_state.firm_profile
+def _salvar_perfil(dados: onboarding.DadosOnboarding, contato: dict, logo: Optional[str]) -> None:
     perfil = st.session_state.get("_perfil") or {}
-    admin = perfil.get("papel") == "admin"
-    if profile.get("logo"):
-        st.image(profile["logo"], width=72)
-    logo_upload = st.file_uploader("Logo do escritório", type=["png", "jpg", "jpeg"], key="firm_logo_upload",
-                                   max_upload_size=2)
-    with st.container(key="perfil_form_wrap"), st.form("firm_profile_form", border=False):
-        st.markdown('<div class="eyebrow">ESCRITÓRIO</div>', unsafe_allow_html=True)
-        if not admin:
-            st.caption("Só quem administra o escritório pode mudar o nome, o CNPJ, o porte e a atuação.")
-        nome = st.text_input("Nome do Escritório", value=profile.get("nome", ""), disabled=not admin)
-        cnpj_col, uf_col = st.columns([2, 1])
-        with cnpj_col:
-            cnpj = st.text_input("CNPJ", value=profile.get("cnpj", ""), placeholder="00.000.000/0000-00",
-                                 disabled=not admin)
-        with uf_col:
-            uf = st.selectbox("Estado principal", onboarding.UFS, placeholder="UF", disabled=not admin,
-                              index=_opcao_ou_none(onboarding.UFS, perfil.get("escritorio_uf")))
-        endereco = st.text_input("Endereço", value=profile.get("endereco", ""), placeholder="Ex.: Av. Paulista, 1000 · São Paulo/SP")
-        tel_col, email_col = st.columns(2)
-        with tel_col:
-            telefone = st.text_input("Telefone", value=profile.get("telefone", ""), placeholder="(00) 00000-0000")
-        with email_col:
-            email = st.text_input("E-mail", value=profile.get("email", ""), placeholder="contato@escritorio.com.br")
-
-        adv_col, func_col, cli_col = st.columns(3)
-        faixas = (
-            (adv_col, "Advogados", onboarding.FAIXAS_ADVOGADOS, "faixa_advogados"),
-            (func_col, "Equipe total", onboarding.FAIXAS_FUNCIONARIOS, "faixa_funcionarios"),
-            (cli_col, "Clientes ativos", onboarding.FAIXAS_CLIENTES, "faixa_clientes"),
-        )
-        escolhas_faixa = {}
-        for coluna, rotulo, opcoes, campo in faixas:
-            with coluna:
-                escolhas_faixa[campo] = st.selectbox(
-                    rotulo, list(opcoes), format_func=opcoes.get, placeholder="Selecione", disabled=not admin,
-                    index=_opcao_ou_none(opcoes, perfil.get(campo)),
-                )
-        areas = st.pills("Áreas de atuação", onboarding.AREAS_ATUACAO, selection_mode="multi",
-                         default=[a for a in (perfil.get("escritorio_areas") or []) if a in onboarding.AREAS_ATUACAO],
-                         disabled=not admin)
-        sistemas = st.pills("Sistemas do dia a dia", list(onboarding.SISTEMAS), selection_mode="multi",
-                            format_func=onboarding.SISTEMAS.get, disabled=not admin,
-                            default=[s for s in (perfil.get("escritorio_sistemas") or []) if s in onboarding.SISTEMAS])
-        _orgaos_salvos = list(perfil.get("escritorio_orgaos") or [])
-        orgaos = st.multiselect(
-            "Tribunais e órgãos onde vocês têm processos",
-            list(dict.fromkeys([*onboarding.ORGAOS_SUGERIDOS, *_orgaos_salvos])),  # inclui os digitados à mão
-            default=_orgaos_salvos, accept_new_options=True, max_selections=onboarding.MAX_ORGAOS,
-            placeholder="Ex.: TJSP, TRT-2, TCU, Receita Federal", disabled=not admin,
-            help="Digite para buscar. Se não estiver na lista, escreva o nome e tecle Enter.",
-        )
-
-        st.markdown('<div class="eyebrow" style="margin-top:.8rem">VOCÊ</div>', unsafe_allow_html=True)
-        usuario = st.text_input("Nome do Usuário", value=profile.get("usuario", ""), placeholder="Ex.: Dra. Maria Silva")
-        cargo_col, oab_col, oab_uf_col = st.columns([1.4, 1, .8])
-        with cargo_col:
-            cargo = st.selectbox("Cargo", list(onboarding.CARGOS), format_func=onboarding.CARGOS.get,
-                                 placeholder="Selecione", index=_opcao_ou_none(onboarding.CARGOS, perfil.get("cargo")))
-        with oab_col:
-            oab_numero = st.text_input("Número da OAB", value=perfil.get("oab_numero") or "", max_chars=10)
-        with oab_uf_col:
-            oab_uf = st.selectbox("UF da OAB", onboarding.UFS, placeholder="UF",
-                                  index=_opcao_ou_none(onboarding.UFS, perfil.get("oab_uf")))
-        save = st.form_submit_button("Salvar", type="primary", use_container_width=True)
-    if not save:
-        return
-
-    dados = onboarding.DadosOnboarding(
-        nome_escritorio=nome, nome_usuario=usuario, cargo=cargo, uf=uf, cnpj=cnpj,
-        oab_numero=oab_numero, oab_uf=oab_uf, areas_atuacao=list(areas or []), sistemas=list(sistemas or []),
-        orgaos=list(orgaos or []), **escolhas_faixa,
-    )
-    problemas = dados.problemas()
-    if not nome.strip():
-        st.warning("Informe o nome do escritório.")
-        return
-    if problemas:
-        st.warning(" ".join(problemas.values()))
-        return
     pacote = dados.para_salvar(pulado=False)
-
-    logo_data_url = profile.get("logo")
-    if logo_upload is not None:
-        if len(logo_upload.getvalue()) > onboarding.LOGO_MAX_BYTES:
-            st.warning("O logo pode ter até 2 MB.")
-            return
-        encoded = base64.b64encode(logo_upload.getvalue()).decode("ascii")
-        logo_data_url = f"data:{logo_upload.type};base64,{encoded}"
-    area_texto = ", ".join(pacote["areas_atuacao"]) or (profile.get("area_atuacao", "") if not areas else "")
     st.session_state.firm_profile = {
-        "usuario": usuario.strip(),
-        "nome": nome.strip(),
+        "usuario": pacote["nome_usuario"],
+        "nome": pacote["nome_escritorio"],
         "cnpj": onboarding.formatar_cnpj(pacote["cnpj"] or ""),
-        "endereco": endereco.strip(),
-        "area_atuacao": area_texto,
-        "telefone": telefone.strip(),
-        "email": email.strip(),
-        "logo": logo_data_url,
+        "area_atuacao": ", ".join(pacote["areas_atuacao"]) or st.session_state.firm_profile.get("area_atuacao", ""),
+        "logo": logo,
+        **contato,
     }
+    aviso, icone = "Perfil atualizado.", ":material/check_circle:"
     if perfil.get("id"):
         try:
-            if admin:
+            if _sou_admin():
                 db.atualizar_escritorio(perfil["escritorio_id"], pacote)
             db.atualizar_dados_pessoais(perfil["id"], pacote)
             st.session_state["_perfil"] = db.obter_perfil(perfil["id"]) or perfil
         except Exception:
             logger.exception("Falha ao salvar o perfil do escritório no banco")
-            st.toast("O perfil foi atualizado aqui, mas não foi possível salvar tudo no banco agora.",
-                     icon=":material/cloud_off:")
-    st.success("Perfil atualizado.")
+            aviso = "O perfil foi atualizado aqui, mas não foi possível salvar tudo no banco agora."
+            icone = ":material/cloud_off:"
+    st.session_state["_aviso_perfil"] = (aviso, icone)  # mostrado depois do rerun, que apagaria o toast
     st.rerun()
+
+
+@dialogo("Perfil do escritório", width="medium")
+def _janela_perfil() -> None:
+    telas_acesso.render_edicao_perfil(admin=_sou_admin(), salvar=_salvar_perfil)
+
+
+def show_profile_dialog() -> None:
+    telas_acesso.preparar_edicao_perfil(st.session_state.get("_perfil") or {}, st.session_state.firm_profile)
+    _janela_perfil()
 
 
 _EQUIPE_RESUMO = "_equipe_resumo"  # {"membros": n, "convites": n}, para a lista de primeiros passos
@@ -3777,6 +3689,9 @@ if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
     if COLOR_PALETTES.get(st.session_state.color_palette) is not _active_palette:
         st.rerun()  # a paleta salva é diferente da aplicada no topo desta execução
 
+if "_aviso_perfil" in st.session_state:
+    _texto_aviso, _icone_aviso = st.session_state.pop("_aviso_perfil")
+    st.toast(_texto_aviso, icon=_icone_aviso)
 _boas_vindas = st.session_state.pop("_boas_vindas", None)
 if _boas_vindas == "concluido":
     st.toast("Tudo pronto! O seu escritório foi criado.", icon=":material/celebration:")
