@@ -58,7 +58,7 @@ HEROI = {
     "conheca": "Conheça",  # o link leva à 2ª tela
     # O nome ao lado da logo se digita sozinho: apaga tudo e escreve o próximo, em ciclo. O
     # primeiro é o que aparece de início (e sem animação) e fica mais tempo.
-    "nomes": ("gestorjus", "gestor", "gj", "gjus", "gestuxo"),
+    "nomes": ("gestorjus", "gestor", "gj", "gjus"),
 }
 
 # Tempos da digitação do nome, em milissegundos.
