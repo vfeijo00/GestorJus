@@ -1,0 +1,7 @@
+Lista de Andamentos (5 registros) – Processo 23106.000000/2023-00 – Universidade de Brasilia
+Data/Hora	Unidade	Descrição
+10/07/2023 11:32	FT / ENC	Processo recebido na unidade
+10/07/2023 11:27	FT / ENC	Processo remetido pela unidade FT / ENC
+10/07/2023 11:27	FT / ENC	O Usuário Externo Fulana de Tal efetivou Peticionamento Intercorrente, tendo gerado o recibo 9985732 (Recibo Eletrônico de Protocolo)
+10/07/2023 11:27	FT / ENC	Disponibilizado acesso externo para Fulana de Tal () até 16/06/2123 (36500 dias). Para disponibilização de documentos. Criado automaticamente por meio do módulo Peticionamento e Intimação Eletrônicos em razão de Peticionamento Eletrônico realizado.
+10/07/2023 11:27	FT / ENC	Processo público gerado

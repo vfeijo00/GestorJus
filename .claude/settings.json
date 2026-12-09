@@ -41,7 +41,16 @@
       "Bash(python \"C:\\\\Users\\\\vsfei\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\c--Users-vsfei-OneDrive-Desktop-Consulta-processual-Ana-Code\\\\626eaf17-7e46-48dd-98f6-6b40a04fec5e\\\\scratchpad\\\\shot_concurrent.py\" \"http://localhost:8782\" \"C:\\\\Users\\\\vsfei\\\\AppData\\\\Local\\\\Temp\\\\claude\\\\c--Users-vsfei-OneDrive-Desktop-Consulta-processual-Ana-Code\\\\626eaf17-7e46-48dd-98f6-6b40a04fec5e\\\\scratchpad\\\\conc2\")",
       "Bash(grep -i \"error\\\\|traceback\\\\|exception\" /tmp/streamlit_concurrent2.txt | tail -30)",
       "Bash(ls \"/c/Users/vsfei/AppData/Local/Temp/claude/c--Users-vsfei-OneDrive-Desktop-Consulta-processual-Ana-Code/626eaf17-7e46-48dd-98f6-6b40a04fec5e/scratchpad/\" | grep conc2)",
-      "Read(//c/Users/vsfei/AppData/Local/Temp/claude/c--Users-vsfei-OneDrive-Desktop-Consulta-processual-Ana-Code/626eaf17-7e46-48dd-98f6-6b40a04fec5e/scratchpad//**)"
+      "Read(//c/Users/vsfei/AppData/Local/Temp/claude/c--Users-vsfei-OneDrive-Desktop-Consulta-processual-Ana-Code/626eaf17-7e46-48dd-98f6-6b40a04fec5e/scratchpad//**)",
+      "ClaudeInChromeDomain(sei.unb.br)",
+      "ClaudeInChromeDomain(127.0.0.1:8799)",
+      "ClaudeInChromeDomain(sei.esporte.gov.br)",
+      "ClaudeInChromeDomain(sei.cidadania.gov.br)",
+      "ClaudeInChromeDomain(sei.mds.gov.br)",
+      "ClaudeInChromeDomain(sei.cade.gov.br)",
+      "ClaudeInChromeDomain(localhost:8501)",
+      "mcp__claude-in-chrome__tabs_context_mcp",
+      "ClaudeInChromeDomain(accounts.google.com)"
     ]
   }
 }

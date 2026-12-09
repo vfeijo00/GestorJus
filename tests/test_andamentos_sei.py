@@ -1,7 +1,11 @@
 from datetime import date
+from pathlib import Path
 
 import andamentos_sei
 import persistencia
+
+# O que a extensão extensao_sei/ copia da página de acesso externo de tests/fixtures/sei/unb_acesso_externo.html.
+COPIADO_PELA_EXTENSAO = (Path(__file__).parent / "fixtures" / "sei" / "unb_acesso_externo.txt").read_text(encoding="utf-8")
 
 COLADO = (
     "Lista de Andamentos (3 registros):\r\n"
@@ -44,3 +48,14 @@ def test_campos_do_aviso_trazem_as_ultimas_movimentacoes():
     assert campos["processo"] == "00400-1/2026"
     assert campos["movimentacoes"].startswith("- 02/12/2026 – SEJUS/GAB: Processo recebido na unidade")
     assert campos["ultima"] == "02/12/2026 – SEJUS/GAB: Processo recebido na unidade"
+
+
+def test_le_o_texto_copiado_pela_extensao():
+    andamentos = andamentos_sei.ler_andamentos(COPIADO_PELA_EXTENSAO)
+    assert len(andamentos) == 5  # o título e o cabeçalho ficam de fora
+    assert (andamentos[0]["data"], andamentos[0]["hora"], andamentos[0]["unidade"], andamentos[0]["descricao"]) == (
+        date(2023, 7, 10), "11:32", "FT / ENC", "Processo recebido na unidade",
+    )
+    assert andamentos[1]["descricao"] == "Processo remetido pela unidade FT / ENC"
+    assert andamentos[3]["descricao"].endswith("em razão de Peticionamento Eletrônico realizado.")
+    assert all(a["unidade"] == "FT / ENC" for a in andamentos)

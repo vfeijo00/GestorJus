@@ -22,34 +22,58 @@ class Ferramenta(NamedTuple):
 FERRAMENTAS = (
     Ferramenta("Painel Geral", ":material/space_dashboard:", "Todos os processos numa tabela só.", "Painel Geral", (
         Recurso("Buscar", "Digite número, interessado, sistema ou órgão."),
-        Recurso("Filtrar", "Use o funil para escolher sistema e responsável."),
-        Recurso("Ver o histórico", "Selecione uma linha e clique em **Consultar**."),
+        Recurso("Filtrar", "Clique no funil e marque órgão, sistema e responsável (dá para marcar mais de um de cada) "
+                "e a última atualização: hoje, ontem, 1 semana, 1 mês ou 1 ano."),
+        Recurso("Ver o histórico", "Selecione uma linha e clique em **Atualizar movimentações**. A janela é a mesma "
+                "da página do item, em Processos e CNPJ."),
         Recurso("Consultar todos de uma vez", "Clique nas setas circulares acima da tabela.", "DJe"),
     )),
-    Ferramenta("Monitoramento", ":material/monitoring:", "As movimentações de cada processo.", "Monitoramento", (
-        Recurso("Abrir o processo no SEI", "Escolha o órgão e o processo e clique em **Consultar movimentações**.",
+    Ferramenta("Processos e CNPJ", ":material/folder_open:", "O cadastro e a página de cada item monitorado.",
+               "Processos e CNPJ", (
+        Recurso("Adicionar um órgão", "Em **Cadastro**, escolha SEI, abra a aba **+** e clique em **Adicionar órgão**.",
                 "SEI"),
-        Recurso("Atualizar as movimentações",
-                "Copie a Lista de Andamentos do SEI e cole em **Atualizar movimentações**.", "SEI"),
-        Recurso("Informar as movimentações", "Em **Informar por e-mail**, escolha um e-mail da lista, revise e envie.", "SEI"),
-        Recurso("Consultar processos e CNPJs",
-                "Na aba DJe, escolha o item e o período e clique em **Consultar movimentações**.", "DJe"),
+        Recurso("Adicionar um processo", "Em **Cadastro**, escolha o sistema e clique em **+** acima da tabela."),
+        Recurso("Monitorar um CNPJ", "Em **Cadastro**, escolha DJe, abra a aba CNPJ e clique em **+**.", "DJe"),
+        Recurso("Editar ou excluir", "Em **Cadastro**, selecione uma linha e use o lápis ou a lixeira."),
+        Recurso("Encontrar um item", "Em **Itens monitorados**, busque pelo número ou nome, ou clique no funil e marque "
+                "item, sistema, órgão, responsável e última atualização. Quem se mexeu por último vem primeiro."),
+        Recurso("Abrir um item", "Clique no card do item. À esquerda ficam o título, a descrição e as movimentações; "
+                "à direita, a caixa de **Fontes**, com os ícones das ações logo acima dela."),
+        Recurso("Descrever o item", "Clique no título ou no texto logo abaixo e escreva ali mesmo. Clique fora para "
+                "salvar; **Esc** desfaz."),
+        Recurso("Ver as movimentações", "Ao lado do título **Movimentações**, clique em **Abrir tabela**. Na mesma "
+                "janela dá para consultar a fonte e atualizar. O **?** no canto explica cada parte."),
+        Recurso("Ver dados e estatísticas", "Acima da caixa de Fontes, clique no ícone de gráfico: abrem os números de "
+                "movimentações, a última consulta e os dados do item."),
+        Recurso("Adicionar fontes", "Clique no clipe, na caixa de Fontes, e escolha os PDFs (peças, decisões, "
+                "contratos). Só PDF é aceito. Ficam guardados com o item, para toda a equipe."),
+        Recurso("Ver uma fonte", "Clique no nome dela, na caixa de Fontes: o PDF abre na tela, com os botões para "
+                "baixar e excluir."),
+        Recurso("Excluir fontes", "Na caixa de Fontes, marque as fontes ao lado do nome e clique na lixeira, no alto "
+                "da caixa. Antes de excluir, a janela mostra quais são."),
+        Recurso("Trazer os andamentos do SEI",
+                "Copie a Lista de Andamentos do SEI e, na janela das movimentações (**Abrir tabela**), cole em **Colar "
+                "andamentos do SEI** e clique em **Importar**.", "SEI"),
         Recurso("Acompanhar processos do TCU",
-                "Na aba TCU, sincronize os e-mails de push ou cole o histórico do Conecta TCU.", "TCU"),
-    )),
-    Ferramenta("Cadastro", ":material/app_registration:", "O que o gestorjus deve monitorar.", "Cadastro", (
-        Recurso("Adicionar um órgão", "Escolha SEI, abra a aba **+** e clique em **Adicionar órgão**.", "SEI"),
-        Recurso("Adicionar um processo", "Escolha o sistema e clique em **+** acima da tabela."),
-        Recurso("Monitorar um CNPJ", "Escolha DJe, abra a aba CNPJ e clique em **+**.", "DJe"),
-        Recurso("Editar ou excluir", "Selecione uma linha e use o lápis ou a lixeira."),
+                "Na janela das movimentações (**Abrir tabela**), sincronize os e-mails de push ou cole o histórico do "
+                "Conecta TCU.", "TCU"),
+        Recurso("Ver o que é novo", "Depois de cada consulta, a frase acima da tabela diz se veio movimentação nova. "
+                "As novas ficam destacadas e marcadas com **Nova**; na lista, o item ganha o selo de novas."),
+        Recurso("Informar as movimentações", "Acima da caixa de Fontes, clique no ícone de envelope, escolha um e-mail da "
+                "lista, revise e envie."),
+        Recurso("Baixar o extrato", "Acima da caixa de Fontes, clique no ícone de download: sai o comprovante da checagem, "
+                "em PDF, com a data, os dados do item, o resumo e todas as movimentações registradas."),
     )),
     Ferramenta("Links e E-mails", ":material/mail:", "Os links de acesso e os pedidos de novos.", "Links e E-mails", (
-        Recurso("Guardar um link", "Clique em **+** e informe o prazo e o e-mail do órgão."),
-        Recurso("Pedir um novo link", "Clique em **Solicitar novo link**, escolha o link e o e-mail padrão e envie."),
+        Recurso("Guardar um link", "Em **Links de acesso**, clique em **+** e informe o prazo e o e-mail do órgão. "
+                "Dá também para cadastrar o link direto no cadastro do processo."),
+        Recurso("Pedir um novo link", "Em **Links de acesso**, clique em **Solicitar novos links**, no canto: sai um "
+                "pedido para cada link vencido ou perto de vencer (sem nenhum, você escolhe qual)."),
         Recurso("Trocar um link vencido", "Selecione o link, clique no lápis e cole o novo endereço e prazo."),
         Recurso("Criar e-mails padrão", "Em **E-mails padrão**, clique em **+**. Há uma lista para pedir links e outra "
                 "para avisar movimentações."),
-        Recurso("Enviar direto pelo app", "Conecte a conta Google e marque **Enviar e-mails automáticos**."),
+        Recurso("Enviar direto pelo app", "Em **E-mails padrão**, conecte a conta Google e marque **Enviar e-mails "
+                "automáticos**."),
     )),
     Ferramenta("Notificações", ":material/notifications:", "O sino que avisa sobre links vencendo.", "Configurações", (
         Recurso("Ver os avisos", "Clique no sino, no alto da tela. Ele só aparece quando há link vencido ou perto "

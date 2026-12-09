@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "gestorjus · Captura do SEI",
+  "version": "0.1.0",
+  "description": "Copia a Lista de Andamentos de um processo aberto no SEI para colar no gestorjus.",
+  "permissions": ["activeTab", "scripting"],
+  "action": {
+    "default_title": "Capturar andamentos do SEI",
+    "default_popup": "popup.html"
+  }
+}

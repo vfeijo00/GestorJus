@@ -19,7 +19,10 @@ from typing import Callable, Optional
 import streamlit as st
 
 _ASSETS = Path(__file__).parent / "assets"
-_MENU = ("Home", "Painel Geral", "Monitoramento", "Cadastro", "Links e E-mails", "Ajuda", "Configurações")
+_MENU = ("Home", "Painel Geral", "Processos e CNPJ", "Links e E-mails", "Ajuda", "Configurações")
+PROCESSOS = "Processos e CNPJ"
+_PC_SECOES = ("Itens monitorados", "Cadastro")
+_LE_SECOES = ("Links de acesso", "E-mails padrão")
 _X = 176  # onde começa o conteúdo, à direita do menu
 _FIM = 99
 
@@ -102,7 +105,7 @@ class _Cena:
         self.tirar("menu")
         self.tirar("tela")
         self._selecionar(nome)
-        self.por("tela", _texto(_X, 50, f"{nome}.", "h"), *tela, atraso=.1)
+        self.por("tela", _texto(_X, 50, nome, "h"), *tela, atraso=.1)
 
     def janela(self, titulo: str, campos: tuple[str, ...], botao: str) -> None:
         """Abre uma janela com campos vazios e um botão."""
@@ -159,20 +162,34 @@ def _ferramentas(y: float) -> str:
 
 # --------------------------------------------------------------------------- tarefas
 
+def _menu_secoes(nomes: tuple[str, ...], aberta: str) -> str:
+    """O menu do topo das páginas com partes: os nomes lado a lado, o da parte aberta preenchido."""
+    partes = []
+    for i, nome in enumerate(nomes):
+        x = _X + 220 * i
+        if nome == aberta:
+            partes.append(f'<rect class="f oliva" x="{x}" y="64" width="216" height="30"/>'
+                          + _texto(x + 108, 85, nome, "h2 meio claro"))
+        else:
+            partes.append(_texto(x + 108, 85, nome, "h2 meio"))
+    return "".join(partes)
+
+
 def _cadastro(cena: _Cena, sistema: str, *depois: str) -> None:
-    cena.menu("Cadastro", _texto(_X, 80, "Selecionar sistema", "rt") + _caixa(_X, 87, 440, 24)
-              + _traco("M598 97l5 5 5-5"))
-    cena.passo(f"Em **Selecionar sistema**, escolha **{sistema}**.", 600, 101)
-    cena.por("tela", _texto(_X + 10, 103, sistema, "digita"), *depois)
+    cena.menu(PROCESSOS, _menu_secoes(_PC_SECOES, "Cadastro"),
+              _texto(_X, 116, "Selecionar sistema", "rt") + _caixa(_X, 123, 440, 24) + _traco("M598 133l5 5 5-5"),
+              texto=f"No menu, clique em **{PROCESSOS}** e, no topo, em **Cadastro**.")
+    cena.passo(f"Em **Selecionar sistema**, escolha **{sistema}**.", 600, 137)
+    cena.por("tela", _texto(_X + 10, 139, sistema, "digita"), *depois)
 
 
-def _abas(*nomes: str) -> str:
+def _abas(*nomes: str, y: float = 136) -> str:
     x, partes = _X, []
     for i, nome in enumerate(nomes):
         largura = 6.1 * len(nome) + 4
-        partes.append(_texto(x, 136, nome) + (_traco(f"M{x} 143h{largura}", "o") if not i else ""))
+        partes.append(_texto(x, y, nome) + (_traco(f"M{x} {y + 7}h{largura}", "o") if not i else ""))
         x += largura + 18
-    return "".join(partes) + _traco(f"M{_X} 143h440", "leve")
+    return "".join(partes) + _traco(f"M{_X} {y + 7}h440", "leve")
 
 
 def _perfil() -> _Cena:
@@ -188,46 +205,47 @@ def _perfil() -> _Cena:
 
 
 def _orgao() -> _Cena:
-    c = _Cena("Adicionar o órgão", "Cadastro")
-    _cadastro(c, "SEI", _abas("Todos os processos", "+"))
-    c.passo("Abra a aba **+**.", 313, 133)
-    c.por("tela", _traco("M308 143h10", "o"), _botao(_X, 160, 130, "Adicionar órgão"))
-    c.passo("Clique em **Adicionar órgão**.", 270, 174)
+    c = _Cena("Adicionar o órgão", f"{PROCESSOS} › Cadastro")
+    _cadastro(c, "SEI", _abas("Todos os processos", "+", y=172))
+    c.passo("Abra a aba **+**.", 313, 169)
+    c.por("tela", _traco("M308 179h10", "o"), _botao(_X, 196, 130, "Adicionar órgão"))
+    c.passo("Clique em **Adicionar órgão**.", 270, 210)
     c.janela("Adicionar órgão", ("Nome do órgão",), "Adicionar órgão")
     c.preencher("Escreva o nome do órgão onde o processo tramita e confirme.", "Secretaria de Justiça")
-    c.por("tela", _caixa(_X, 206, 200, 26, "folha") + _texto(_X + 12, 223, "Secretaria de Justiça") + _visto(350, 220))
+    c.por("tela", _caixa(_X, 242, 200, 26, "folha") + _texto(_X + 12, 259, "Secretaria de Justiça") + _visto(350, 256))
     return c
 
 
 def _processo() -> _Cena:
-    c = _Cena("Informar o processo", "Cadastro")
-    _cadastro(c, "SEI", _abas("Todos os processos", "+"), _ferramentas(162), _tabela(178, "Número", "Interessado", "Órgão"))
-    c.passo("Clique no **+** acima da tabela.", _X + 37, 163)
+    c = _Cena("Informar o processo", f"{PROCESSOS} › Cadastro")
+    _cadastro(c, "SEI", _abas("Todos os processos", "+", y=172), _ferramentas(198),
+              _tabela(214, "Número", "Interessado", "Órgão"))
+    c.passo("Clique no **+** acima da tabela.", _X + 37, 199)
     c.janela("Cadastrar processo", ("Órgão", "Número do processo", "Interessado", "Responsável"), "Cadastrar processo")
     c.preencher("Informe os dados do processo que já existe no SEI e clique em **Cadastrar processo**.",
                 "Secretaria de Justiça", PROCESSO, "Federação X", "Ana Souza")
-    c.por("tela", _linha(200, PROCESSO, "Federação X", "Sec. de Justiça"))
+    c.por("tela", _linha(236, PROCESSO, "Federação X", "Sec. de Justiça"))
     return c
 
 
 def _cnpj() -> _Cena:
-    c = _Cena("Monitorar um CNPJ", "Cadastro")
-    _cadastro(c, "DJe", _abas("CNPJ", "Processos"), _ferramentas(162), _tabela(178, "CNPJ", "Razão Social"))
-    c.passo("Na aba **CNPJ**, clique no **+**.", _X + 37, 163)
+    c = _Cena("Monitorar um CNPJ", f"{PROCESSOS} › Cadastro")
+    _cadastro(c, "DJe", _abas("CNPJ", "Processos", y=172), _ferramentas(198), _tabela(214, "CNPJ", "Razão Social"))
+    c.passo("Na aba **CNPJ**, clique no **+**.", _X + 37, 199)
     c.janela("Cadastrar CNPJ", ("CNPJ", "Razão Social"), "Adicionar CNPJ")
     c.preencher("Informe o CNPJ e a razão social e confirme.", "00.000.000/0001-00", "Federação X")
-    c.por("tela", _linha(200, "00.000.000/0001-00", "Federação X"))
+    c.por("tela", _linha(236, "00.000.000/0001-00", "Federação X"))
     return c
 
 
 def _envio() -> _Cena:
     c = _Cena("Ativar o envio de e-mails", "Links e E-mails")
-    c.menu("Links e E-mails", _texto(_X, 80, "Provedor de e-mail", "rt"), _botao(_X, 90, 170, "Conectar conta Google"))
-    c.passo("Clique em **Conectar conta Google** e entre na sua conta.", 310, 104)
-    c.por("tela", _texto(_X + 182, 106, "Conectada") + _visto(_X + 244, 102),
-          _caixa(_X, 132, 14, 14) + _texto(_X + 24, 143, "Enviar e-mails automáticos"))
-    c.passo("Marque **Enviar e-mails automáticos**.", _X + 8, 141)
-    c.por("tela", _traco(f"M{_X + 3} 139l3 4 6-8", "o"))
+    _tela_emails(c)
+    c.passo("Em **Conta para envio automático**, clique em **Conectar conta Google** e entre na sua conta.", _X + 85, 244)
+    c.por("tela", _texto(_X + 182, 248, "Conectada") + _visto(_X + 244, 244),
+          _caixa(_X, 272, 14, 14) + _texto(_X + 24, 283, "Enviar e-mails automáticos"))
+    c.passo("Marque **Enviar e-mails automáticos**.", _X + 8, 281)
+    c.por("tela", _traco(f"M{_X + 3} 279l3 4 6-8", "o"))
     c.janela("Envio automático de e-mails", (), "Autorizar no Google")
     c.preencher("Clique em **Autorizar no Google**. Pronto: os e-mails saem direto pelo app.")
     c.enviado("Envio ativado")
@@ -247,23 +265,34 @@ def _equipe() -> _Cena:
 
 
 def _tela_links(cena: _Cena, com_link: bool = True) -> None:
-    cena.menu("Links e E-mails", _texto(_X, 80, "Links cadastrados", "rt"), _ferramentas(98),
-              _tabela(112, "Órgão", "Processo", "Validade"),
-              *([_linha(134, "Sec. de Justiça", PROCESSO, "vence em 5 dias", visto=False)] if com_link else []),
-              _botao(_X, 174, 150, "Solicitar novo link"),
-              _texto(_X, 226, "E-mails padrão", "rt") + _ferramentas(244), _tabela(258, "Nome", "Assunto"),
-              _linha(280, "Renovação de link", "Solicitação de renovação...", visto=False))
+    cena.menu("Links e E-mails", _menu_secoes(_LE_SECOES, "Links de acesso"),
+              _texto(_X, 126, "Links cadastrados", "rt"),
+              _texto(_X + 290, 104, "Peça a renovação dos que vencem.", "rt"),
+              _botao(_X + 290, 110, 150, "Solicitar novos links"),
+              _ferramentas(146), _tabela(160, "Órgão", "Processo", "Validade"),
+              *([_linha(182, "Sec. de Justiça", PROCESSO, "vence em 5 dias", visto=False)] if com_link else []))
+
+
+def _tela_emails(cena: _Cena) -> None:
+    cena.menu("Links e E-mails", _menu_secoes(_LE_SECOES, "Links de acesso"))
+    cena.passo("No topo, clique em **E-mails padrão**.", _X + 330, 80)
+    cena.tirar("tela")
+    cena.por("tela", _texto(_X, 50, "Links e E-mails", "h"), _menu_secoes(_LE_SECOES, "E-mails padrão"),
+             _texto(_X, 116, "E-mails padrão", "rt"), _ferramentas(134), _tabela(148, "Nome", "Assunto"),
+             _linha(170, "Renovação de link", "Solicitação de renovação...", visto=False),
+             _texto(_X, 222, "Conta para envio automático", "rt"), _botao(_X, 232, 170, "Conectar conta Google"),
+             atraso=.1)
 
 
 def _link() -> _Cena:
     c = _Cena("Guardar o link de acesso", "Links e E-mails")
     _tela_links(c, com_link=False)
-    c.passo("Clique no **+** acima da tabela.", _X + 37, 99)
+    c.passo("Clique no **+** acima da tabela.", _X + 37, 147)
     c.janela("Cadastrar link de acesso", ("Órgão", "Processo vinculado", "Link de acesso", "Prazo de validade",
                                           "E-mail do órgão"), "Cadastrar link")
     c.preencher("Cole o link que o órgão enviou, com o prazo e o e-mail do órgão, e confirme.",
                 "Secretaria de Justiça", PROCESSO, "https://sei.orgao.gov.br/...", "30/06/2027", "protocolo@orgao.gov.br")
-    c.por("tela", _linha(134, "Sec. de Justiça", PROCESSO, "30/06/2027"))
+    c.por("tela", _linha(182, "Sec. de Justiça", PROCESSO, "30/06/2027"))
     return c
 
 
@@ -271,18 +300,70 @@ _ANDAMENTOS = (("02/12  15:21", "GAB", "Processo recebido"), ("01/12  10:30", "P
                ("30/11  09:12", "PROT", "Processo gerado"))
 
 
-def _tela_processo(cena: _Cena) -> None:
-    cena.menu("Monitoramento", _texto(_X, 76, "Todos os Órgãos", "rt") + _texto(_X + 92, 76, "Sec. de Justiça")
-              + _traco(f"M{_X + 92} 81h76", "o") + _caixa(_X, 88, 440, 24)
-              + _texto(_X + 10, 104, f"{PROCESSO} · Federação X"), _botao(_X, 120, 440, "Consultar movimentações", True),
-              texto="No menu, clique em **Monitoramento** e abra a aba do órgão.")
+DESCRICAO = ("Pedido de credenciamento da federação.", "Aguarda o parecer do gabinete.")
+_FONTES_X = 452  # a caixa de fontes, à direita do título
+_ICONES_Y = 102  # as ações do item, acima da caixa de fontes
+_ANEXAR_Y = 125  # o clipe, no alto da caixa
+_ICONE_X = {"editar": 547, "extrato": 566, "email": 585, "dados": 604, "anexar": 604}
+
+
+def _icones_do_item() -> str:
+    """Os ícones das ações (editar, extrato, e-mail e dados) acima da caixa de fontes, e o clipe dentro dela."""
+    x, y, ya = _ICONE_X, _ICONES_Y, _ANEXAR_Y
+    return (_traco(f"M{x['editar'] - 6} {y + 10}l1-4 8-8 3 3-8 8z")
+            + _traco(f"M{x['extrato']} {y - 1}v9M{x['extrato'] - 4} {y + 4}l4 4 4-4M{x['extrato'] - 6} {y + 11}h12")
+            + _traco(f"M{x['email'] - 7} {y}h14v10h-14zM{x['email'] - 7} {y}l7 6 7-6")
+            + _traco(f"M{x['dados'] - 5} {y + 10}v-4M{x['dados']} {y + 10}v-9M{x['dados'] + 5} {y + 10}v-6")
+            + _traco(f"M{x['anexar'] + 3} {ya + 1}v8a3 3 0 0 1-6 0v-9a2 2 0 0 1 4 0v8"))
+
+
+def _fonte(y: float, nome: str, meta: str) -> str:
+    return (_traco(f"M{_FONTES_X + 10} {y}h144", "leve") + _texto(_FONTES_X + 12, y + 16, nome)
+            + _texto(_FONTES_X + 12, y + 29, meta, "rt"))
+
+
+def _pagina_do_processo(descricao: bool = True, fontes: tuple[tuple[str, str], ...] = (
+        ("peticao_inicial.pdf", "Peça · 1,2 MB"),)) -> tuple[str, ...]:
+    """A página do processo: título, descrição e movimentações à esquerda; a caixa de fontes à direita."""
+    texto = ((_texto(_X, 164, DESCRICAO[0], "digita") + _texto(_X, 178, DESCRICAO[1], "digita")) if descricao
+             else _texto(_X, 164, "Clique para descrever este processo…", "rt"))
+    caixa = (_caixa(_FONTES_X, 116, 164, 150, "folha") + _texto(_FONTES_X + 12, 137, "Fontes", "h2")
+             + _icones_do_item() + "".join(_fonte(149 + 36 * i, nome, meta) for i, (nome, meta) in enumerate(fontes)))
+    return (_texto(_X, 50, PROCESSOS, "h"), _menu_secoes(_PC_SECOES, "Itens monitorados"),
+            _texto(_X, 118, "SEI · Sec. de Justiça", "rt") + _texto(_X, 142, f"Processo {PROCESSO}", "h2"), texto,
+            caixa,
+            _texto(_X, 220, "Movimentações", "h2") + _botao(_X + 112, 205, 92, "Abrir tabela")
+            + _texto(_X, 240, "3 registradas · última em 02/12: Processo recebido", "rt"))
+
+
+def _tela_processo(cena: _Cena, descricao: bool = True) -> None:
+    """Itens monitorados e, depois do clique no card, a página do processo."""
+    cena.menu(PROCESSOS, _menu_secoes(_PC_SECOES, "Itens monitorados"),
+              _caixa(_X, 110, 440, 58, "folha") + _texto(_X + 12, 127, "SEI · Sec. de Justiça", "rt")
+              + _texto(_X + 12, 148, PROCESSO, "h2") + _texto(_X + 12, 161, "Responsável: Ana", "rt")
+              + _traco(f"M{_X + 224} 118v42", "leve") + _texto(_X + 236, 127, "Última movimentação", "rt")
+              + _texto(_X + 236, 146, "02/12 · Processo recebido") + _traco(f"M{_X + 424} 134l5 5-5 5"),
+              texto=f"No menu, clique em **{PROCESSOS}** e, no topo, em **Itens monitorados**.")
+    cena.passo("Clique no card do processo para abrir a página dele.", _X + 150, 140)
+    cena.tirar("tela")
+    cena.por("tela", *_pagina_do_processo(descricao), atraso=.1)
+
+
+def _janela_processo(cena: _Cena, titulo: str) -> None:
+    """A janela que um botão do processo abre (o Streamlit abre uma por vez, no meio da tela)."""
+    cena.por("janela", '<rect class="f veu" width="640" height="384"/>' + _caixa(214, 30, 376, 300, "folha")
+             + _texto(232, 62, titulo, "h2") + _texto(552, 60, "?", "h2 meio") + _texto(572, 60, "×", "h2 meio"))
 
 
 def _atualizar() -> _Cena:
-    c = _Cena("Atualizar as movimentações", "Monitoramento")
+    c = _Cena("Atualizar as movimentações", f"{PROCESSOS} › Itens monitorados")
     _tela_processo(c)
-    c.por("tela", _caixa(_X, 154, 440, 26, "folha") + _texto(_X + 12, 171, "Atualizar movimentações"), atraso=.5)
-    c.passo("Escolha o processo e clique em **Consultar movimentações**. O SEI abre em outra aba.", 520, 135)
+    c.passo("Ao lado de **Movimentações**, clique em **Abrir tabela**. Na janela ficam as recentes e a consulta "
+            "para atualizar.", _X + 158, 217)
+    _janela_processo(c, "Atualizar movimentações")
+    c.por("janela", _botao(232, 72, 340, "Consultar no SEI", True), _caixa(232, 106, 340, 64),
+          _botao(232, 178, 90, "Importar", True), atraso=.2)
+    c.passo("Na janela, clique em **Consultar no SEI**. O SEI abre em outra aba.", 402, 84)
     c.por("sei", '<rect class="f veu" width="640" height="384"/>' + _caixa(60, 44, 520, 250, "folha")
           + _caixa(60, 44, 520, 24, "creme") + _texto(74, 60, "sei.orgao.gov.br", "rt"),
           _texto(82, 100, "Lista de Andamentos", "h2"))
@@ -293,66 +374,110 @@ def _atualizar() -> _Cena:
     c.passo("No SEI, selecione as linhas da **Lista de Andamentos** e copie (Ctrl + C).", 540, 206, espera=1.5)
     c.por("sei", '<rect class="f marca-texto" x="82" y="118" width="476" height="92"/>',
           _caixa(270, 232, 100, 28, "oliva") + _texto(320, 250, "Ctrl + C", "bt claro"))
-    c.passo("De volta ao gestorjus, abra **Atualizar movimentações** e cole (Ctrl + V).", 560, 168)
+    c.passo("De volta ao gestorjus, cole na janela, em **Colar andamentos do SEI** (Ctrl + V).", 402, 138)
     c.tirar("sei")
-    c.por("tela", _caixa(_X, 180, 440, 84, "folha"), _botao(_X + 12, 232, 90, "Importar", True))
     for i, colunas in enumerate(_ANDAMENTOS):
-        c.por("colado", _texto(_X + 14, 197 + 13 * i, "   ".join(colunas), "digita"), atraso=.5 + .3 * i)
-    c.passo("Clique em **Importar**. O histórico fica organizado no gestorjus.", _X + 80, 246)
+        c.por("janela", _texto(244, 123 + 13 * i, "   ".join(colunas), "digita"), atraso=.3 + .3 * i)
+    c.passo("Clique em **Importar**. O histórico fica organizado no gestorjus.", 277, 190)
     for i, (data, unidade, descricao) in enumerate(_ANDAMENTOS):
-        c.por("tela", _linha(276 + 26 * i, data, unidade, descricao), intervalo=0, atraso=.2 + .2 * i)
+        c.por("janela", _caixa(232, 212 + 26 * i, 340, 24) + "".join(
+            _texto(x, 228 + 26 * i, t) for x, t in zip((244, 318, 372), (data, unidade, descricao))),
+            atraso=.2 + .2 * i)
     return c
 
 
 def _informar() -> _Cena:
-    c = _Cena("Informar as movimentações por e-mail", "Monitoramento")
+    c = _Cena("Informar as movimentações por e-mail", f"{PROCESSOS} › Itens monitorados")
     _tela_processo(c)
-    c.por("tela", _caixa(_X, 154, 440, 26, "folha") + _texto(_X + 12, 171, "Informar por e-mail"), atraso=.5)
-    c.passo("Abra **Informar por e-mail** e escolha um e-mail da lista. As últimas movimentações já vêm no texto.", 560, 168)
-    c.por("tela", _caixa(_X, 180, 440, 168, "folha"), _texto(_X + 14, 200, "E-mail padrão", "rt") + _caixa(_X + 82, 187, 130, 21)
-          + _texto(_X + 90, 201, "Aviso ao cliente", "digita") + _texto(_X + 226, 200, "Para", "rt") + _caixa(_X + 252, 187, 174, 21),
-          _caixa(_X + 14, 216, 412, 92))
-    c.por("tela", *(_texto(_X + 26, 234 + 16 * i, t, "digita") for i, t in enumerate((
+    c.passo("Acima da caixa de Fontes, clique no envelope (**Informar por e-mail**) e escolha um e-mail da lista. As "
+            "últimas movimentações já vêm no texto.", _ICONE_X["email"], _ICONES_Y + 5)
+    _janela_processo(c, "Informar por e-mail")
+    c.por("janela", _texto(232, 82, "E-mail padrão", "rt") + _caixa(232, 88, 160, 21)
+          + _texto(240, 102, "Aviso ao cliente", "digita") + _texto(404, 82, "Para", "rt") + _caixa(404, 88, 168, 21),
+          _caixa(232, 120, 340, 100), atraso=.2)
+    c.por("janela", *(_texto(244, 138 + 16 * i, t, "digita") for i, t in enumerate((
         "Prezados,", "Informamos as últimas movimentações do processo:", "02/12 – Processo recebido",
         "01/12 – Documento juntado"))), atraso=.5, intervalo=.3)
-    c.por("tela", _botao(_X + 14, 316, 120, "Enviar e-mail", True), atraso=.6)
-    c.passo("Escreva para quem vai o aviso, confira a mensagem e clique em **Enviar e-mail**.", _X + 110, 331, espera=2.4)
-    c.por("tela", _texto(_X + 260, 201, "cliente@exemplo.com.br", "digita"), antes=True, atraso=.3)
+    c.por("janela", _botao(232, 232, 120, "Enviar e-mail", True), atraso=.6)
+    c.passo("Escreva para quem vai o aviso, confira a mensagem e clique em **Enviar e-mail**.", 292, 244, espera=2.4)
+    c.por("janela", _texto(410, 102, "cliente@exemplo.com.br", "digita"), antes=True, atraso=.3)
     c.enviado("E-mail enviado")
+    return c
+
+
+def _descricao_e_extrato() -> _Cena:
+    c = _Cena("Descrever o processo e baixar o extrato", f"{PROCESSOS} › Itens monitorados")
+    _tela_processo(c, descricao=False)
+    c.passo("Clique no texto abaixo do título e escreva ali mesmo. Clique fora para salvar.", _X + 90, 160, espera=2.4)
+    c.tirar("tela")
+    pagina = list(_pagina_do_processo())
+    pagina[3] += _traco(f"M{_X} 184h260", "o")
+    c.por("tela", *pagina, atraso=.1)
+    c.passo("Acima da caixa de Fontes, clique no ícone de download (**Baixar extrato**): sai o comprovante da checagem, "
+            "em PDF, com a data e todas as movimentações.", _ICONE_X["extrato"], _ICONES_Y + 5)
+    c.enviado("Extrato baixado")
+    return c
+
+
+def _fontes() -> _Cena:
+    c = _Cena("Adicionar fontes ao processo", f"{PROCESSOS} › Itens monitorados")
+    _tela_processo(c)
+    c.passo("Na caixa de **Fontes**, clique no clipe.", _ICONE_X["anexar"], _ANEXAR_Y + 5)
+    _janela_processo(c, "Adicionar fonte")
+    c.por("janela", _caixa(232, 76, 340, 96, "creme") + _texto(402, 128, "Arraste os PDFs ou clique para escolher", "meio"),
+          _texto(232, 192, "Tipo", "rt") + _caixa(232, 198, 110, 21) + _texto(354, 192, "Observação (opcional)", "rt")
+          + _caixa(354, 198, 218, 21),
+          _botao(232, 234, 340, "Adicionar", True), atraso=.2)
+    c.passo("Escolha os PDFs (peças, decisões, contratos) e o tipo. Só PDF é aceito.", 402, 128, espera=2)
+    c.por("janela", _texto(402, 162, "decisao_liminar.pdf", "digita meio"), _texto(240, 213, "Decisão", "digita"),
+          atraso=.3)
+    c.passo("Clique em **Adicionar**. A fonte fica guardada com o processo, para toda a equipe.", 402, 246)
+    c.tirar("janela")
+    c.tirar("tela")
+    c.por("tela", *_pagina_do_processo(fontes=(("decisao_liminar.pdf", "Decisão · 640 KB · 2.130 palavras"),
+                                               ("peticao_inicial.pdf", "Peça · 1,2 MB"))))
+    c.passo("Clique no nome da fonte para ler o texto dela, baixar ou excluir.", _FONTES_X + 60, 148)
+    _janela_processo(c, "decisao_liminar.pdf")
+    c.por("janela", _texto(232, 82, "Decisão · 640 KB · 2.130 palavras", "rt"), _caixa(232, 94, 340, 150, "creme"),
+          atraso=.2)
+    c.por("janela", *(_texto(246, 116 + 16 * i, t) for i, t in enumerate((
+        "DECISÃO", "Trata-se de pedido de tutela de urgência…", "Defiro o pedido liminar para suspender",
+        "os efeitos do ato até o julgamento final."))), atraso=.4, intervalo=.25)
+    c.por("janela", _botao(232, 256, 166, "Baixar") + _botao(406, 256, 166, "Excluir"), atraso=.6)
     return c
 
 
 def _pedir_link() -> _Cena:
     c = _Cena("Pedir um novo link ao órgão", "Links e E-mails")
     _tela_links(c)
-    c.passo("Clique em **Solicitar novo link**.", 300, 192)
-    c.janela("Solicitar novo link", ("Link", "E-mail padrão", "Destinatário"), "Confirmar e enviar")
-    c.preencher("Escolha o link e um e-mail da lista, confira e envie. O pedido vai para o e-mail do órgão.",
-                f"Sec. de Justiça · {PROCESSO}", "Renovação de link", "protocolo@orgao.gov.br")
+    c.passo("No canto, clique em **Solicitar novos links**.", _X + 365, 122)
+    c.janela("Solicitar novo link de acesso", (f"Sec. de Justiça · Processo {PROCESSO}",), "Confirmar e enviar")
+    c.preencher("Para cada link vencendo, escolha um e-mail da lista, confira e envie. O pedido vai para o "
+                "e-mail do órgão.", "Renovação de link")
     c.enviado("Pedido enviado")
     return c
 
 
 def _modelo() -> _Cena:
     c = _Cena("Criar um e-mail padrão", "Links e E-mails")
-    _tela_links(c)
-    c.passo("Em **E-mails padrão**, clique no **+**.", _X + 37, 245)
+    _tela_emails(c)
+    c.passo("Clique no **+** acima da lista.", _X + 37, 135)
     c.janela("E-mail padrão", ("Nome na lista", "Assunto", "Mensagem"), "Salvar")
     c.preencher("Dê um nome, escreva a mensagem e salve. Faça um para cada cliente ou órgão.",
                 "Pedido à Sec. de Justiça", "Novo link – Processo {processo}", "Prezados, solicitamos...")
-    c.por("tela", _linha(304, "Pedido à Sec. de Justiça", "Novo link – Processo..."))
+    c.por("tela", _linha(194, "Pedido à Sec. de Justiça", "Novo link – Processo..."))
     return c
 
 
 def _trocar_link() -> _Cena:
     c = _Cena("Trocar o link quando o órgão responder", "Links e E-mails")
     _tela_links(c)
-    c.passo("Clique na linha do link que venceu.", 330, 148)
-    c.por("tela", '<rect class="f marca-texto" x="176" y="134" width="440" height="24"/>')
-    c.passo("Clique no **lápis**.", _X + 64, 100)
+    c.passo("Clique na linha do link que venceu.", 330, 194)
+    c.por("tela", '<rect class="f marca-texto" x="176" y="182" width="440" height="24"/>')
+    c.passo("Clique no **lápis**.", _X + 64, 148)
     c.janela("Editar link de acesso", ("Link de acesso", "Prazo de validade"), "Salvar alterações")
     c.preencher("Cole o novo link, atualize o prazo e salve.", "https://sei.orgao.gov.br/novo", "30/12/2027")
-    c.por("tela", _linha(134, "Sec. de Justiça", PROCESSO, "30/12/2027"))
+    c.por("tela", _linha(182, "Sec. de Justiça", PROCESSO, "30/12/2027"))
     return c
 
 
@@ -380,8 +505,8 @@ def _painel() -> _Cena:
            _linha(154, "00055-3/2025", "Sec. de Obras", "há 20 dias", visto=False))
     c.passo("Veja há quanto tempo cada processo não é consultado e clique em um deles.", 400, 168)
     c.por("tela", '<rect class="f marca-texto" x="176" y="154" width="440" height="24"/>',
-          _botao(_X, 196, 130, "Consultar", True))
-    c.passo("Clique em **Consultar** para abrir o histórico.", _X + 110, 211)
+          _botao(_X, 196, 180, "Atualizar movimentações", True))
+    c.passo("Clique em **Atualizar movimentações** para abrir o histórico.", _X + 90, 208)
     for i, (data, unidade, descricao) in enumerate(_ANDAMENTOS):
         c.por("tela", _linha(236 + 26 * i, data, unidade, descricao, visto=False), atraso=.2 * i)
     return c
@@ -407,7 +532,8 @@ def montar(conectores: frozenset[str]) -> list[dict]:
     """Os tutoriais disponíveis com estes conectores, prontos para o player."""
     sei, dje = "SEI" in conectores, "DJE" in conectores
     basico = [_perfil, *((_orgao, _processo) if sei else ()), *((_cnpj,) if dje else ()), _envio, _equipe]
-    assistido = [_orgao, _processo, _link, _atualizar, _informar, _modelo, _pedir_link, _trocar_link, _alerta, _painel]
+    assistido = [_orgao, _processo, _link, _atualizar, _informar, _descricao_e_extrato, _fontes, _modelo, _pedir_link, _trocar_link,
+                 _alerta, _painel]
 
     def tutorial(chave: str, grupo: str, nome: str, texto: str, cenas: list[Callable[[], _Cena]]) -> dict:
         return {"chave": chave, "grupo": grupo, "nome": nome, "texto": texto, "icone": _ICONES[chave],

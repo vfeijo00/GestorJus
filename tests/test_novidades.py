@@ -1,0 +1,45 @@
+from datetime import date, datetime
+
+import novidades
+import persistencia
+
+ANTES = [
+    {"Data": date(2026, 12, 1), "Unidade": "PROT", "Descrição": "Processo público gerado"},
+]
+DEPOIS = [
+    {"Data": date(2026, 12, 2), "Unidade": "GAB", "Descrição": "Processo recebido na unidade"},
+    {"Data": date(2026, 12, 1), "Unidade": "PROT", "Descrição": "Processo público gerado"},
+]
+
+
+def test_sem_foto_de_antes_nada_e_marcado():
+    assert novidades.marcar({}, "SEI", DEPOIS) is None
+    assert novidades.resumo({}, "SEI", 0) is None
+    assert novidades.marcar(None, None, DEPOIS) is None
+
+
+def test_marca_so_o_que_a_ultima_consulta_trouxe():
+    item: dict = {}
+    novidades.registrar_consulta(item, "SEI", ANTES, datetime(2026, 12, 7, 17, 20))
+    assert novidades.marcar(item, "SEI", DEPOIS) == [True, False]
+    assert novidades.resumo(item, "SEI", 1) == (
+        "A última consulta (07/12/2026 às 17:20) trouxe 1 movimentação nova, destacada na tabela."
+    )
+    assert novidades.marcar(item, "Push", DEPOIS) is None  # cada fonte tem a sua foto
+
+
+def test_consulta_sem_novidade_e_primeira_consulta():
+    item: dict = {}
+    novidades.registrar_consulta(item, "SEI", DEPOIS, datetime(2026, 12, 7, 9, 0))
+    assert novidades.marcar(item, "SEI", DEPOIS) == [False, False]
+    assert novidades.resumo(item, "SEI", 0) == "A última consulta (07/12/2026 às 09:00) não trouxe movimentação nova."
+    primeira: dict = {}
+    novidades.registrar_consulta(primeira, "DJEN", [])
+    assert novidades.marcar(primeira, "DJEN", DEPOIS) == [True, True]
+
+
+def test_link_diferente_nao_vira_novidade_e_foto_vai_para_o_banco():
+    item: dict = {}
+    novidades.registrar_consulta(item, "Diário (DJEN)", [{"Data": date(2026, 12, 1), "Origem": "https://a"}])
+    item = persistencia.desserializar(persistencia.serializar(item))
+    assert novidades.marcar(item, "Diário (DJEN)", [{"Data": date(2026, 12, 1), "Origem": "https://b"}]) == [False]

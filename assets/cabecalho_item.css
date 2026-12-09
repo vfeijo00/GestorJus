@@ -1,0 +1,28 @@
+/* Título e descrição da página de um item monitorado (componente de streamlit_app.cabecalho_do_item_editavel).
+   Sem caixa: o texto fica sobre o fundo da página e só ganha um sublinhado enquanto é editado. */
+
+.cabeca { font-family: var(--gj-sans, Inter, sans-serif); color: var(--ink, #17232b); padding: .1rem 0 .2rem; }
+
+.titulo, .descricao {
+  display: block; margin: 0; padding: .1rem .3rem; margin-left: -.3rem; border-radius: 6px;
+  white-space: pre-wrap; overflow-wrap: anywhere; outline: none; cursor: text;
+  transition: background-color .15s ease, box-shadow .15s ease;
+}
+.titulo { font: 300 38px/1.15 var(--gj-serifa, Georgia, serif); letter-spacing: -.01em; min-height: 1.15em; }
+.descricao { font: 300 16px/1.6 var(--gj-sans, Inter, sans-serif); color: var(--muted, #6f7c80); margin-top: .5rem; min-height: 1.6em; }
+
+.titulo:hover, .descricao:hover { background: color-mix(in srgb, var(--ink, #17232b) 4%, transparent); }
+.editando, .editando:hover { background: transparent; box-shadow: inset 0 -1.5px 0 var(--btn-primary, #5E6B43); color: var(--ink, #17232b); }
+
+/* Vazio: o convite para escrever, que some enquanto o texto está sendo escrito. */
+.descricao:empty::before, .titulo:empty::before { content: attr(data-vazio); color: var(--faint, #9aa6a1); font-style: italic; }
+.escrevendo:empty::before { content: ""; }
+
+/* O cursor que pisca enquanto o texto é escrito. */
+.escrevendo::after {
+  content: ""; display: inline-block; width: 2px; height: .95em; margin-left: 2px; vertical-align: -.1em;
+  background: currentColor; animation: piscar .9s steps(1) infinite;
+}
+@keyframes piscar { 50% { opacity: 0; } }
+
+.dica { font-size: 11.5px; color: var(--faint, #9aa6a1); margin-top: .45rem; min-height: 1em; }

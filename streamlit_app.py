@@ -10,6 +10,7 @@ import re
 import sys
 import time
 import urllib.parse
+import uuid
 import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta
@@ -65,6 +66,10 @@ from comunica_client import ComunicaClient, ComunicaError  # noqa: E402
 from datajud_client import DataJudClient, DataJudConfigError, DataJudError, NumeroProcessoCNJ  # noqa: E402
 import ajuda  # noqa: E402
 import andamentos_sei  # noqa: E402
+import novidades  # noqa: E402
+import monitorados  # noqa: E402
+import extrato_pdf  # noqa: E402
+import documentos  # noqa: E402
 import autenticacao  # noqa: E402
 import db  # noqa: E402
 import exportacao  # noqa: E402
@@ -187,7 +192,16 @@ st.markdown(
     /* Fit any dialog inside the visible area (main region, not under the sidebar), at any desktop size */
     div[data-testid="stDialog"] div[role="dialog"] {
         max-width:calc(100vw - 2rem) !important; max-height:calc(100vh - 2rem) !important; overflow-y:auto;
+        position:relative;
     }
+    /* O "?" de ajuda da janela: no canto superior direito, ao lado do X, sem contorno */
+    div[class*="st-key-ajuda_janela"] { position:absolute; top:1.15rem; right:3.4rem; width:auto !important; z-index:2; }
+    div[class*="st-key-ajuda_janela"] button { border:0 !important; background:transparent !important; padding:.25rem .4rem !important;
+        min-height:0; color:var(--muted); }
+    div[class*="st-key-ajuda_janela"] button:hover { color:var(--teal); background:var(--mint) !important; }
+    div[class*="st-key-ajuda_janela"] button [data-testid="stIconMaterial"] { font-size:1.35rem; }
+    /* a setinha que o popover põe depois do texto do botão */
+    div[class*="st-key-ajuda_janela"] button > div > :nth-child(2) { display:none; }
     body:has([data-testid="stSidebar"][aria-expanded="true"]) div[data-testid="stDialog"] div[role="dialog"] {
         max-width:calc(100vw - 21rem - 2rem) !important;
     }
@@ -443,6 +457,13 @@ st.markdown(
     div[class*="st-key-sei_link_"] a[data-testid="stBaseLinkButton"] span[data-testid="stIconMaterial"] { color:var(--ink) !important; font-size:18px !important; }
 
 
+    /* No clique, a dica some na hora: a ação já foi feita e a janela que ela abre não fica atrás da dica.
+       As dicas presas (o mouse saiu, mas o Streamlit não viu) são tratadas em assets/dicas.js. */
+    .st-key-gj_dicas { display:none !important; }
+    html:has([data-testid="stTooltipHoverTarget"]:active)
+        :is([data-testid="stTooltipContent"], [data-testid="stTooltipErrorContent"]) {
+        visibility:hidden !important; pointer-events:none !important; }
+
     /* Small toolbar buttons (filter / add / delete): compact, flat, no border, top-left above table */
     div[class*="_toolbar"][data-testid="stVerticalBlock"] {
         flex-direction:row !important; align-items:center !important; gap:.15rem !important; margin-top:.2rem; margin-bottom:0;
@@ -458,12 +479,101 @@ st.markdown(
     div[class*="st-key-toolbar_"] button p { margin:0 !important; font:16px Inter !important; }
     div[class*="st-key-toolbar_"] button span[data-testid="stIconMaterial"] { color:var(--ink) !important; font-size:18px !important; }
 
-    /* Período preset buttons (Hoje / Ontem / 1M / 3M / 6M / 1A / Todos): small pills */
-    div[class*="_periodo_buttons"] [data-testid="stHorizontalBlock"] { gap:.3rem !important; }
-    div[class*="_periodo_buttons"] button {
-        padding:.2rem .4rem; min-height:0; height:26px; font-size:11px; border-radius:6px;
+    /* Janelas de filtro: opções à vista, marcadas na cor primária (st.pills) */
+    button[kind="pills"], button[kind="pillsActive"] { border-radius:999px; }
+    button[kind="pills"] { background:var(--paper); border-color:var(--line-strong); color:var(--ink); }
+    button[kind="pills"]:hover { background:var(--mint); border-color:var(--btn-primary); color:var(--ink); }
+    button[kind="pillsActive"], button[kind="pillsActive"]:hover {
+        background:var(--btn-primary); border-color:var(--btn-primary); color:var(--on-btn-primary);
     }
-    div[class*="_periodo_buttons"] button p { font-size:11px !important; margin:0 !important; }
+    button[kind="pillsActive"] p { color:var(--on-btn-primary) !important; }
+    /* Funil com filtro aplicado: preenchido, com o ícone claro */
+    div[class*="st-key-toolbar_"] button[kind="primary"] { background:var(--btn-primary); }
+    div[class*="st-key-toolbar_"] button[kind="primary"] span[data-testid="stIconMaterial"] { color:var(--on-btn-primary) !important; }
+    /* Ações do item, acima da caixa de fontes: só os ícones, sem fundo */
+    div.st-key-toolbar_item_acoes button, div.st-key-toolbar_fontes_cabeca button { background:transparent !important; }
+    div.st-key-toolbar_item_acoes button:hover:not(:disabled),
+    div.st-key-toolbar_fontes_cabeca button:hover:not(:disabled) { background:var(--mint) !important; }
+    div.st-key-toolbar_item_acoes button:disabled, div.st-key-toolbar_fontes_cabeca button:disabled { opacity:.4; }
+
+    /* Processos e CNPJ › Itens monitorados: a lista e a página de cada item */
+    /* O card inteiro é clicável: um botão invisível (st-key-pc_abrir_) cobre o card todo. O espaço interno
+       fica no próprio card (.item-card), igual nos quatro lados, e o Streamlit não põe margem nenhuma. */
+    div[class*="st-key-pc_linha_"] {
+        position:relative; cursor:pointer; gap:0 !important; padding:0 !important; overflow:hidden;
+        background:var(--surface); border:1px solid var(--line); border-radius:var(--radius);
+        box-shadow:var(--shadow-sm); transition:box-shadow .15s ease, border-color .15s ease; }
+    div[class*="st-key-pc_linha_"]:hover { box-shadow:var(--shadow-md); border-color:var(--line-strong); }
+    div[class*="st-key-pc_linha_"]:has(button:focus-visible) { outline:2px solid var(--btn-primary); outline-offset:2px; }
+    div[class*="st-key-pc_linha_"] > div, div[class*="st-key-pc_linha_"] [data-testid="stHtml"] { margin:0 !important; padding:0 !important; }
+    div[class*="st-key-pc_abrir_"] { position:absolute !important; inset:0; z-index:2; margin:0 !important;
+        width:100% !important; height:100% !important; }
+    div[class*="st-key-pc_abrir_"] > div, div[class*="st-key-pc_abrir_"] [data-testid="stTooltipHoverTarget"] {
+        width:100% !important; height:100% !important; }
+    div[class*="st-key-pc_abrir_"] button { width:100% !important; height:100% !important; min-height:0 !important;
+        opacity:0; cursor:pointer; border:0 !important; padding:0 !important; }
+    .item-card { display:grid; grid-template-columns:minmax(0, 1.15fr) minmax(0, 1fr) 1.25rem; gap:.5rem 2rem;
+        align-items:center; padding:1.25rem 1.5rem; min-height:118px; box-sizing:border-box; }
+    .item-card-esq, .item-card-dir { min-width:0; display:flex; flex-direction:column; justify-content:center; }
+    .item-card-dir { align-self:stretch; border-left:1px solid var(--line); padding-left:1.75rem; }
+    .item-card-seta { color:var(--faint); font:300 26px/1 var(--gj-sans); text-align:right; transition:transform .15s ease, color .15s ease; }
+    div[class*="st-key-pc_linha_"]:hover .item-card-seta { color:var(--ink); transform:translateX(3px); }
+    .item-linha-cabeca, .item-linha-rotulo { color:var(--teal); font:600 10px/1.4 Inter; letter-spacing:1px; text-transform:uppercase; }
+    .item-linha-rotulo { color:var(--faint); }
+    .item-linha-titulo { color:var(--ink); font:400 21px/1.3 var(--gj-serifa); margin:.2rem 0 .15rem; overflow-wrap:anywhere; }
+    .item-linha-mov { color:var(--ink); font:400 13px/1.5 var(--gj-sans); margin:.35rem 0 .2rem;
+        display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .item-linha-sub { color:var(--muted); font:300 12.5px/1.55 var(--gj-sans); }
+    .item-linha-nome { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+    .item-linha-resp { margin-top:.6rem; line-height:1; }
+    .item-resp { display:inline-block; border-radius:999px; padding:.15rem .65rem; color:var(--ink);
+        background:var(--paper); font:500 11.5px/1.5 var(--gj-sans); white-space:nowrap; max-width:100%;
+        overflow:hidden; text-overflow:ellipsis; vertical-align:middle; }
+    .item-novas { display:inline-block; margin-left:.45rem; padding:.05rem .55rem; border-radius:999px;
+        background:#ECEEDF; color:var(--btn-primary); font:600 11px/1.6 Inter; }
+    @media (max-width: 760px) {
+        .item-card { grid-template-columns:minmax(0, 1fr) 1rem; }
+        .item-card-dir { grid-column:1; grid-row:2; border-left:0; padding-left:0; border-top:1px solid var(--line);
+            padding-top:.6rem; }
+        .item-card-seta { grid-column:2; grid-row:1 / span 2; }
+    }
+    /* A página do item: à direita do título, a caixa de fontes com as ações no alto */
+    .st-key-item_fontes { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius);
+        padding:1rem 1.15rem 1.1rem; box-shadow:var(--shadow-sm); gap:.35rem !important; }
+    .fontes-titulo { color:var(--ink); font:400 20px/1.2 var(--gj-serifa); }
+    .fonte-conta { display:inline-block; margin-left:.3rem; padding:.05rem .5rem; border-radius:999px; vertical-align:3px;
+        background:var(--paper); color:var(--muted); font:500 11px/1.5 var(--gj-sans); }
+    .fontes-vazio { color:var(--muted); font:300 13px/1.55 var(--gj-sans); padding:1.1rem 1rem; margin:.4rem 0 .3rem;
+        border:1px dashed var(--line-strong); border-radius:8px; text-align:center; }
+    div[class*="st-key-fonte_linha_"] { gap:0 !important; border-top:1px solid var(--line); padding:.45rem 0 .5rem; }
+    div[class*="st-key-fonte_linha_"] .stButton,
+    div[class*="st-key-fonte_linha_"] [data-testid="stTooltipHoverTarget"] { width:100% !important; justify-content:flex-start !important; }
+    div[class*="st-key-fonte_linha_"] .stButton > button { width:100% !important; justify-content:flex-start !important;
+        padding:0 !important; min-height:0; text-align:left; }
+    div[class*="st-key-fonte_linha_"] .stButton > button > div,
+    div[class*="st-key-fonte_linha_"] .stButton > button [data-testid="stMarkdownContainer"] {
+        justify-content:flex-start !important; text-align:left !important; min-width:0; }
+    div[class*="st-key-fonte_linha_"] .stButton > button[kind="tertiary"] p { font:500 13.5px/1.4 var(--gj-sans) !important;
+        color:var(--ink); text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    div[class*="st-key-fonte_linha_"] .stButton > button[kind="tertiary"]:hover p { color:var(--btn-primary); }
+    div[class*="st-key-fonte_linha_"] .fonte-meta { padding-left:0; text-align:left; }
+    div[class*="st-key-fonte_linha_"] { gap:.55rem !important; }
+    div[class*="st-key-fonte_linha_"] [data-testid="stCheckbox"] { min-height:0; padding-top:1px; }
+    div[class*="st-key-fonte_linha_"] [data-testid="stElementContainer"]:has([data-testid="stCheckbox"]) {
+        width:auto !important; flex:0 0 auto; }
+    div[class*="st-key-fonte_corpo_"] { gap:0 !important; flex:1 1 auto; min-width:0; }
+    .fontes-a-excluir { margin:.2rem 0 .6rem 1.1rem; padding:0; color:var(--ink); font:400 13.5px/1.6 var(--gj-sans); }
+    .fonte-meta { color:var(--faint); font:400 11.5px/1.5 var(--gj-sans); }
+    .fonte-titulo { color:var(--ink); font:400 22px/1.3 var(--gj-serifa); overflow-wrap:anywhere; }
+    .fonte-obs { color:var(--muted); font:300 13.5px/1.5 var(--gj-sans); margin-top:.3rem; }
+    .st-key-item_mov_titulo { margin-top:1.6rem; }
+    .item-mov-titulo { color:var(--ink); font:400 22px/1.2 var(--gj-serifa); }
+    .item-mov-resumo { color:var(--muted); font:300 13.5px/1.55 var(--gj-sans); margin-top:.15rem; }
+    .item-secao { margin:1.4rem 0 .6rem; }
+    .item-dados { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:1rem 1.6rem; margin:0;
+        background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:1.1rem 1.25rem; }
+    .item-dados dt { color:var(--faint); font:600 9.5px Inter; letter-spacing:1px; text-transform:uppercase; }
+    .item-dados dd { color:var(--ink); font:400 14px/1.45 var(--gj-sans); margin:.25rem 0 0; }
 
 
     /* Status chips */
@@ -506,6 +616,13 @@ st.markdown(
         display:flex; align-items:center; justify-content:center;
         width:48px; height:48px; padding:0; font-size:18px; border-radius:8px;
     }
+
+    /* Subjanela "Novo link de acesso" dentro do cadastro de processo */
+    div[class*="st-key-novo_link_"] {
+        background:var(--paper); border-color:var(--line-strong) !important; border-radius:8px;
+        margin:-.35rem 0 .6rem; box-shadow:inset 3px 0 0 var(--teal);
+    }
+    .subjanela-titulo { font-family:Newsreader,serif; font-style:italic; font-weight:500; font-size:19px; color:var(--teal); }
 
 
     /* Expander & dataframe */
@@ -577,6 +694,20 @@ st.markdown(
     .stButton > button:hover, .stFormSubmitButton > button:hover, .stLinkButton > a:hover { transform:none !important; }
     .stButton > button[kind="tertiary"] p { font-size:14px !important; letter-spacing:0; text-transform:none; }
 
+    /* Menu do topo de Links e E-mails e de Processos e CNPJ: as partes em texto grande, sem contorno. O da parte aberta fica preenchido,
+       na cor do botão principal; o outro só ganha um fundo leve com o mouse em cima. */
+    div[class*="st-key-menu_secoes_"] { margin:.2rem 0 1.1rem; }
+    div[class*="st-key-menu_secoes_"] .stButton > button {
+        width:100%; justify-content:center; background:transparent !important; border:0 !important;
+        padding:.5rem 1rem !important; min-height:0; transform:none !important; }
+    div[class*="st-key-menu_secoes_"] .stButton > button p {
+        font:300 34px/1.2 var(--gj-serifa) !important; letter-spacing:-.01em !important; text-transform:none !important;
+        color:var(--ink) !important; }
+    div[class*="st-key-menu_secoes_"] .stButton > button:hover { background:var(--mint) !important; }
+    div[class*="st-key-menu_secoes_"] .stButton > button[kind="primary"],
+    div[class*="st-key-menu_secoes_"] .stButton > button[kind="primary"]:hover { background:var(--btn-primary) !important; }
+    div[class*="st-key-menu_secoes_"] .stButton > button[kind="primary"] p { color:var(--on-btn-primary) !important; }
+
     /* Texto no meio da altura. O <p> dos botões é inline numa linha mais alta que ele, e o Markdown tem
        margem de baixo negativa, que só serve a parágrafos: os dois empurravam o texto para baixo. */
     button [data-testid="stMarkdownContainer"] p, a[data-testid^="stBaseLinkButton"] [data-testid="stMarkdownContainer"] p {
@@ -617,6 +748,17 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+
+@functools.lru_cache(maxsize=1)
+def _componente_dicas():
+    return st.components.v2.component(
+        "gestorjus_dicas", html="<span></span>",
+        js=(Path(__file__).parent / "assets" / "dicas.js").read_text(encoding="utf-8"),
+    )
+
+
+_componente_dicas()(key="gj_dicas")  # fecha as dicas (help=) que o Streamlit deixa presas na tela
 
 
 PALETA_PADRAO = "gestorjus"
@@ -682,36 +824,6 @@ def card(label: str, value: str, hint: str, green: bool = False) -> None:
 
 def status(message: str, kind: str = "neutral") -> None:
     st.markdown(f'<div class="status-{kind}">{message}</div>', unsafe_allow_html=True)
-
-
-@dialogo("Processos cadastrados")
-def show_processes_dialog() -> None:
-    if not st.session_state.processes:
-        status("Nenhum processo cadastrado ainda.")
-    else:
-        st.dataframe(
-            [
-                {"Interessado": item["label"], "Número CNJ": item["number"]}
-                for item in st.session_state.processes
-            ],
-            use_container_width=True,
-            hide_index=True,
-        )
-
-
-@dialogo("CNPJs cadastrados")
-def show_cnpjs_dialog() -> None:
-    if not st.session_state.monitored_cnpjs:
-        status("Nenhum CNPJ cadastrado ainda.")
-    else:
-        st.dataframe(
-            [
-                {"Razão Social": item["label"], "CNPJ": format_cnpj_br(item["cnpj"])}
-                for item in st.session_state.monitored_cnpjs
-            ],
-            use_container_width=True,
-            hide_index=True,
-        )
 
 
 def find_credencial_for_processo(numero: str):
@@ -786,6 +898,51 @@ def credencial_link_label(item: dict) -> str:
 
 def credenciais_com_link_do_orgao(org: str) -> list[dict]:
     return [c for c in st.session_state.credenciais if c["org"] == org and c.get("link")]
+
+
+NOVO_LINK = "+ Cadastrar novo link"
+
+# As duas partes da página Links e E-mails, escolhidas no menu do topo (st.session_state.le_secao).
+LE_SECOES = ("Links de acesso", "E-mails padrão")
+
+
+def campo_link_de_acesso(org: str, chave: str, link_atual: str = "") -> dict:
+    """O campo "Link de acesso" do cadastro de um processo restrito: nenhum, um link já cadastrado do
+    órgão ou um novo. O novo é preenchido numa subjanela logo abaixo (o Streamlit não abre uma janela
+    sobre outra) e só é guardado em Links e E-mails quando o processo é salvo, por `link_escolhido`."""
+    credenciais = credenciais_com_link_do_orgao(org)
+    opcoes = ["(nenhum)"] + [credencial_link_label(c) for c in credenciais] + [NOVO_LINK]
+    links = [c["link"] for c in credenciais]
+    inicial = links.index(link_atual) + 1 if link_atual in links else 0
+    escolha = st.selectbox("Link de acesso", opcoes, index=inicial, key=f"{chave}_escolha")
+    if escolha != NOVO_LINK:
+        if not credenciais:
+            st.caption(f"Nenhum link cadastrado para {org} ainda. Escolha \"{NOVO_LINK}\" para cadastrar um aqui mesmo.")
+        posicao = opcoes.index(escolha)
+        return {"link": credenciais[posicao - 1]["link"] if posicao else ""}
+    with st.container(border=True, key=f"novo_link_{chave}"):
+        st.markdown('<div class="subjanela-titulo">Novo link de acesso</div>', unsafe_allow_html=True)
+        nome = st.text_input("Identificador", placeholder="Ex.: Link licitação 06/2026", key=f"{chave}_novo_nome")
+        link = st.text_input("Link", placeholder="https://sei.orgao.gov.br/...", key=f"{chave}_novo_link")
+        validade = st.date_input("Prazo de validade", value=None, format="DD/MM/YYYY", key=f"{chave}_novo_validade")
+        emails = st.text_input("E-mail(s) do órgão para pedir renovação (separados por vírgula)",
+                               placeholder="ex.: protocolo@orgao.gov.br", key=f"{chave}_novo_emails")
+        st.caption(f"O link fica guardado em Links e E-mails, vinculado a este processo e a {org}.")
+    return {"novo": {
+        "nome": nome.strip(),
+        "link": link.strip(),
+        "validade": validade,
+        "emails": [e.strip() for e in emails.split(",") if e.strip()],
+    }}
+
+
+def link_escolhido(escolha: dict, org: str, numero: str) -> str:
+    """O link a guardar no processo. Um link novo entra em Links e E-mails, vinculado ao processo."""
+    novo = escolha.get("novo")
+    if novo is None:
+        return escolha["link"]
+    st.session_state.credenciais.append({**novo, "org": org, "processo": numero})
+    return novo["link"]
 
 
 SEI_LINK_STATUS_CATEGORIES = ["Ativo", "Em vencimento", "Vencido"]
@@ -872,7 +1029,8 @@ def redigir_pedido_link(modelo: dict, alerta: dict) -> tuple[str, str]:
     })
 
 
-def escolher_modelo(lista_chave: str, item: dict, itens: list[dict], chave: str, rotulo: str = "E-mail padrão") -> Optional[dict]:
+def escolher_modelo(lista_chave: str, item: dict, itens: list[dict], chave: str,
+                    rotulo: str = "E-mail padrão") -> Optional[dict]:
     """Escolha de um e-mail da lista. O app lembra o último usado com o item ou com o órgão dele."""
     modelos = {modelo["nome"]: modelo for modelo in st.session_state[lista_chave]}
     if st.session_state.get(chave) not in modelos:
@@ -1120,7 +1278,7 @@ def _credenciais_gmail():
 def _enviar_email_oauth_google(remetente: str, destinatarios: list[str], assunto: str, corpo: str) -> tuple[bool, str]:
     token_json = st.session_state.email_sender_config.get("oauth_account")
     if not token_json:
-        return False, "Ative o envio automático em Links e E-mails antes de enviar."
+        return False, "Ative o envio automático em Links e E-mails › E-mails padrão antes de enviar."
     if not destinatarios:
         return False, "Nenhum destinatário informado."
     try:
@@ -1190,7 +1348,7 @@ def _autenticacoes_visivel() -> bool:
     return perfil.get("papel") == "admin" and any(conector_ativo(c) for c in CONECTORES_COM_CREDENCIAL)
 
 
-TCU_SEM_LEITURA_MSG = ("Ative o envio automático em Links e E-mails marcando \"Também ler os e-mails de push "
+TCU_SEM_LEITURA_MSG = ("Ative o envio automático em Links e E-mails › E-mails padrão marcando \"Também ler os e-mails de push "
                        "do TCU\".")
 
 
@@ -1329,6 +1487,7 @@ def sincronizar_tcu_push() -> tuple[int, list[str]]:
     processados = st.session_state.setdefault("tcu_push_processed_ids", set())
     novos = 0
     avisos: list[str] = []
+    antes = {id(p): movimentacoes_tcu_processo(p) for p in st.session_state.tcu_processes}
 
     for msg_ref in mensagens:
         msg_id = msg_ref["id"]
@@ -1368,6 +1527,9 @@ def sincronizar_tcu_push() -> tuple[int, list[str]]:
             processo["last_query"] = datetime.now()
             novos += 1
 
+    # A sincronização consulta todos os processos de uma vez: cada um ganha a sua foto de antes.
+    for processo in st.session_state.tcu_processes:
+        novidades.registrar_consulta(processo, "Push", antes.get(id(processo), []))
     return novos, avisos
 
 
@@ -1413,6 +1575,8 @@ def parse_conecta_tcu_historico(texto: str) -> list[dict]:
 def importar_historico_conecta_tcu(processo: dict, texto: str) -> int:
     """Importa (com deduplicação) as movimentações coladas do Conecta-TCU. Retorna quantas eram novas."""
     entradas = parse_conecta_tcu_historico(texto)
+    if entradas:
+        novidades.registrar_consulta(processo, "Conecta TCU", movimentacoes_tcu_conecta(processo))
     existentes = processo.setdefault("movements_conecta", [])
     novos = 0
     for entrada in entradas:
@@ -1434,15 +1598,6 @@ def movimentacoes_tcu_conecta(processo: dict) -> list[dict]:
         {"Data": m.get("data"), "Descrição": m.get("descricao")}
         for m in processo.get("movements_conecta", [])
     ]
-
-
-def ultima_movimentacao_tcu(processo: dict):
-    """Última movimentação conhecida, considerando as duas fontes (Push e Conecta-TCU)."""
-    movimentos = movimentacoes_tcu_processo(processo) + movimentacoes_tcu_conecta(processo)
-    if not movimentos:
-        return None, None
-    ultima = max(movimentos, key=lambda m: m.get("Data") or date.min)
-    return ultima.get("Data"), ultima.get("Descrição")
 
 
 def _botoes_envio_manual(destinatarios: list[str], assunto: str, corpo: str, chave: str) -> None:
@@ -1488,7 +1643,7 @@ def show_solicitar_link_dialog(escolher: bool = False) -> None:
     remetente_pronto = email_sender_ready()
     if not remetente_pronto:
         status(
-            "O envio automático não está ativo (ative em Links e E-mails). Enquanto isso, use as opções abaixo "
+            "O envio automático não está ativo (ative em Links e E-mails › E-mails padrão). Enquanto isso, use as opções abaixo "
             "para enviar manualmente.",
             "neutral",
         )
@@ -1586,6 +1741,8 @@ def render_alerts_panel() -> None:
 def confirmar_exclusao(descricao: str, lista_chave: str, item: dict, aviso: str) -> None:
     """Confirma e tira `item` de st.session_state[lista_chave] (busca pelo próprio objeto)."""
     st.markdown(f"Excluir **{html.escape(descricao)}**? Não dá para desfazer.")
+    if lista_chave in LISTA_DO_ITEM.values():
+        st.caption("Os documentos guardados com ele também são excluídos.")
     cancelar_col, excluir_col = st.columns(2)
     with cancelar_col:
         if st.button("Cancelar", key="excluir_cancelar", use_container_width=True):
@@ -1598,6 +1755,8 @@ def confirmar_exclusao(descricao: str, lista_chave: str, item: dict, aviso: str)
                 posicao = next((i for i, atual in enumerate(lista) if atual == item), None)
             if posicao is not None:
                 lista.pop(posicao)
+                if kind := next((k for k, chave in LISTA_DO_ITEM.items() if chave == lista_chave), None):
+                    _documentos_do_removido(kind, item)
                 if lista_chave == "processes" and st.session_state.get("process_number") == item.get("number"):
                     st.session_state.process_number = lista[0]["number"] if lista else ""
             st.toast(aviso, icon=":material/delete:")
@@ -1640,8 +1799,9 @@ def show_modelo_email_dialog(lista_chave: str, indice: Optional[int] = None) -> 
 def render_modelos_email(lista_chave: str) -> None:
     modelos = st.session_state[lista_chave]
     barra = st.container(key=f"{lista_chave}_toolbar")  # preenchida depois da tabela, que diz a linha escolhida
+    linhas = [{"Nome": modelo["nome"], "Assunto": modelo["assunto"]} for modelo in modelos]
     tabela = st.dataframe(
-        [{"Nome": modelo["nome"], "Assunto": modelo["assunto"]} for modelo in modelos],
+        linhas,
         use_container_width=True, hide_index=True, on_select="rerun", selection_mode="single-row", key=f"{lista_chave}_tabela",
     )
     indice = next((linha for linha in tabela.selection.rows if linha < len(modelos)), None)
@@ -1738,22 +1898,113 @@ def show_edit_credencial_dialog(index: int) -> None:
         st.rerun()
 
 
-@dialogo("Filtrar credenciais")
-def show_cred_filter_dialog() -> None:
-    filters = st.session_state.setdefault("cred_filters", {"orgaos": []})
-    orgao_options = sorted({item["org"] for item in st.session_state.credenciais})
-    selected_orgaos = st.multiselect(
-        "Órgão", orgao_options, default=[o for o in filters["orgaos"] if o in orgao_options], key="cred_filter_orgaos_input"
-    )
-    apply_col, clear_col = st.columns(2)
-    with apply_col:
-        if st.button("Aplicar filtros", key="cred_filter_apply", type="primary", use_container_width=True):
-            st.session_state.cred_filters = {"orgaos": selected_orgaos}
+def orgao_do_processo(sistema: str, item: dict) -> str:
+    """O órgão como aparece na coluna Órgão das tabelas. Um CNPJ não é de um órgão."""
+    if sistema == "CNPJ":
+        return ""
+    if sistema == "DJe":
+        return resolve_orgao_label(item["number"])
+    return "TCU" if sistema == "TCU" else item["org"]
+
+
+def responsavel_de(item: dict) -> str:
+    return item.get("responsavel") or "não informado"
+
+
+def ultima_consulta_de(sistema: str, item: dict) -> Optional[datetime]:
+    """Quando o item foi consultado pela última vez (a coluna Última consulta)."""
+    if sistema == "DJe":
+        return st.session_state.query_timestamps.get(item["number"])
+    if sistema == "CNPJ":
+        return st.session_state.cnpj_query_timestamps.get(item["cnpj"])
+    return item.get("last_query")
+
+
+def categoria_do_link(item: dict) -> str:
+    """O status de um link de acesso, para o filtro da tabela de links."""
+    if not item.get("validade"):
+        return "Sem prazo informado"
+    return credencial_alert_category(item) or "Válido"
+
+
+CATEGORIAS_DO_LINK = ["Válido", "Em vencimento", "Vencido", "Sem prazo informado"]
+
+
+def opcoes_de(itens: list, valor: Callable) -> list[str]:
+    return sorted({v for v in map(valor, itens) if v})
+
+
+def filtro_multiplo(rotulo: str, opcoes, default=(), key: str | None = None) -> list:
+    """Campo das janelas de filtro: as opções ficam à vista e cada clique marca ou desmarca; dá para marcar várias."""
+    opcoes = list(opcoes)
+    if not opcoes:
+        st.caption(f"{rotulo}: nada para filtrar ainda.")
+        return []
+    return st.pills(rotulo, opcoes, selection_mode="multi", default=list(default), key=key) or []
+
+
+# Um campo de filtro: (chave no estado, rótulo, opções, várias). Com várias=False escolhe-se uma opção só,
+# como no período da última atualização (monitorados.PERIODOS).
+CampoDeFiltro = tuple[str, str, list, bool]
+ULTIMA_ATUALIZACAO: CampoDeFiltro = ("ultima", "Última atualização", list(monitorados.PERIODOS), False)
+
+
+def _janela_de_filtros(estado: str, campos: list[CampoDeFiltro]) -> None:
+    """O miolo de toda janela de filtro. O que foi escolhido fica em st.session_state[estado] e é aplicado
+    à tabela por monitorados.filtrar."""
+    atuais = st.session_state.get(estado) or {}
+    escolhas: dict = {}
+    for chave, rotulo, opcoes, varias in campos:
+        atual = atuais.get(chave)
+        if varias:
+            escolhas[chave] = filtro_multiplo(rotulo, opcoes, default=[o for o in atual or [] if o in opcoes],
+                                              key=f"{estado}_{chave}")
+        else:
+            escolhas[chave] = st.pills(rotulo, opcoes, default=atual if atual in opcoes else None,
+                                       key=f"{estado}_{chave}")
+    aplicar_col, limpar_col = st.columns(2)
+    with aplicar_col:
+        if st.button("Aplicar filtros", key=f"{estado}_aplicar", type="primary", use_container_width=True):
+            st.session_state[estado] = escolhas
             st.rerun()
-    with clear_col:
-        if st.button("Limpar filtros", key="cred_filter_clear", use_container_width=True):
-            st.session_state.cred_filters = {"orgaos": []}
+    with limpar_col:
+        if st.button("Limpar filtros", key=f"{estado}_limpar", use_container_width=True):
+            st.session_state[estado] = {}
             st.rerun()
+
+
+@dialogo("Filtrar processos")
+def show_filtrar_processos_dialog(estado: str, campos: list[CampoDeFiltro]) -> None:
+    _janela_de_filtros(estado, campos)
+
+
+@dialogo("Filtrar CNPJs")
+def show_filtrar_cnpjs_dialog(estado: str, campos: list[CampoDeFiltro]) -> None:
+    _janela_de_filtros(estado, campos)
+
+
+@dialogo("Filtrar itens monitorados")
+def show_filtrar_itens_dialog(estado: str, campos: list[CampoDeFiltro]) -> None:
+    _janela_de_filtros(estado, campos)
+
+
+@dialogo("Filtrar links")
+def show_filtrar_links_dialog(estado: str, campos: list[CampoDeFiltro]) -> None:
+    _janela_de_filtros(estado, campos)
+
+
+def botao_de_filtro(chave: str, janela: Callable, estado: str, campos: list[CampoDeFiltro]) -> None:
+    """O funil da barra acima da tabela. Com algum filtro aplicado, ele aparece preenchido."""
+    ativo = any((st.session_state.get(estado) or {}).values())
+    if st.button(":material/filter_alt:", key=chave, help="Filtrar", type="primary" if ativo else "secondary"):
+        janela(estado, campos)
+
+
+def legenda_de_filtros(estado: str, campos: list[CampoDeFiltro], mostrados: int, total: int) -> None:
+    """Embaixo da tabela, o que está filtrado, para ninguém esquecer um filtro ligado."""
+    texto = monitorados.descrever_filtros(st.session_state.get(estado), {chave: rotulo for chave, rotulo, *_ in campos})
+    if texto:
+        st.caption(f"Mostrando {mostrados} de {total} · {texto}")
 
 
 DJEN_COUNT_CAP = 10000
@@ -1798,77 +2049,73 @@ def parse_date_value(value):
     return None
 
 
-def filter_rows_by_date_range(rows: list, date_start, date_end) -> list:
-    if not date_start and not date_end:
-        return rows
-    filtered = rows
-    if date_start:
-        filtered = [row for row in filtered if row.get("Data") and row["Data"] >= date_start]
-    if date_end:
-        filtered = [row for row in filtered if row.get("Data") and row["Data"] <= date_end]
-    return filtered
-
-
-PERIODO_PRESETS = ["Hoje", "Ontem", "1M", "3M", "6M", "1A", "Todos"]
-
-
-def _periodo_preset_range(preset: str):
-    today = date.today()
-    if preset == "Hoje":
-        return today, today
-    if preset == "Ontem":
-        ontem = today - timedelta(days=1)
-        return ontem, ontem
-    if preset == "1M":
-        return today - timedelta(days=30), today
-    if preset == "3M":
-        return today - timedelta(days=90), today
-    if preset == "6M":
-        return today - timedelta(days=180), today
-    if preset == "1A":
-        return today - timedelta(days=365), today
-    return None, None
-
-
-def render_periodo_selector_row(key_prefix: str, periodo_col):
-    """Renders the período preset buttons aligned with a sibling column (e.g. the processo/CNPJ selector)."""
-    state_key = f"{key_prefix}_periodo_preset"
-    st.session_state.setdefault(state_key, "Todos")
-    with periodo_col:
-        st.markdown('<div class="eyebrow">Selecionar período de consulta:</div>', unsafe_allow_html=True)
-        with st.container(key=f"{key_prefix}_periodo_buttons"):
-            preset_cols = st.columns(len(PERIODO_PRESETS))
-            for preset_col, preset in zip(preset_cols, PERIODO_PRESETS):
-                with preset_col:
-                    is_active = st.session_state[state_key] == preset
-                    if st.button(
-                        preset,
-                        key=f"{key_prefix}_preset_{preset}",
-                        type="primary" if is_active else "secondary",
-                        use_container_width=True,
-                    ):
-                        st.session_state[state_key] = preset
-                        st.rerun()
-    return _periodo_preset_range(st.session_state[state_key])
-
-
 def format_date_br(value):
     parsed = parse_date_value(value)
     return parsed.strftime("%d/%m/%Y") if parsed else value
 
 
-def _render_movimentacoes_rows(rows: list[dict]) -> None:
-    if not rows:
-        status("Nenhuma movimentação registrada ainda. Consulte este item em Monitoramento para capturar dados.", "warn")
-        return
+# O mesmo nome em todo lugar que abre a janela de movimentações (Painel Geral e página do item) e no título dela.
+ATUALIZAR_MOVIMENTACOES = "Atualizar movimentações"
+# O botão que consulta a fonte de cada sistema, dentro da janela de movimentações.
+CONSULTAR_EM = {
+    "SEI": "Consultar no SEI",
+    "TCU": "Consultar no Conecta TCU",
+    "DJe": "Consultar no DataJud e DJEN",
+    "CNPJ": "Consultar no DJEN",
+}
+
+SEI_AJUDA = {
+    "atualizar": "**Consultar** abre o processo no SEI do órgão, pelo link de acesso cadastrado ou pelo portal de "
+                 "consulta pública. Lá, copie a Lista de Andamentos (à mão ou pela extensão de captura), volte, abra "
+                 "**Atualizar movimentações**, cole e clique em **Importar**. Cada órgão publica no próprio SEI, por "
+                 "isso as movimentações são trazidas para cá assim.",
+    "informar": "Escolha um e-mail padrão de movimentações: o texto já vem com as últimas movimentações do processo. "
+                "Confira para quem vai, ajuste a mensagem se quiser e envie.",
+}
+
+
+def ajuda_da_janela(texto: str) -> None:
+    """O "?" no canto superior direito de uma janela, ao lado do X: clicado, mostra como ela funciona."""
+    with st.container(key="ajuda_janela"):
+        with st.popover(":material/help:"):
+            st.markdown(texto)
+
+
+def tabela_movimentacoes(rows: list[dict], item: dict | None = None, fonte: str | None = None) -> None:
+    """A tabela de movimentações, da mais recente para a mais antiga. Quando se sabe o que havia antes da
+    última consulta (veja novidades.py), diz se ela trouxe algo novo e destaca as linhas novas."""
     rows_sorted = sorted(rows, key=lambda r: r.get("Data") or date.min, reverse=True)
+    marcas = novidades.marcar(item, fonte, rows_sorted)
+    novas = sum(marcas or [])
+    frase = novidades.resumo(item, fonte, novas)
+    if frase and novas:
+        status(frase, "ok")
+    elif frase:
+        st.caption(frase)
     column_config = {"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")}
     if "Origem" in rows_sorted[0]:
         column_config["Origem"] = st.column_config.LinkColumn("Origem", display_text="Abrir ↗")
-    st.dataframe(rows_sorted, use_container_width=True, hide_index=True, column_config=column_config)
+    tabela = pd.DataFrame(rows_sorted)
+    if novas:
+        tabela.insert(0, "Nova", ["Nova" if marca else "" for marca in marcas])
+        column_config["Nova"] = st.column_config.TextColumn("", width="small")
+        tabela = tabela.style.apply(
+            lambda linha: [f"background-color:{COR_NOVIDADE}" if marcas[linha.name] else "" for _ in linha], axis=1
+        )
+    st.dataframe(tabela, use_container_width=True, hide_index=True, column_config=column_config)
 
 
-@dialogo("Últimas movimentações", width="large", on_dismiss="rerun")
+COR_NOVIDADE = "#ECEEDF"  # destaque_claro do DESIGN.md
+
+
+def _render_movimentacoes_rows(rows: list[dict], item: dict | None = None, fonte: str | None = None) -> None:
+    if not rows:
+        status(f"Nenhuma movimentação registrada ainda. Clique em {ATUALIZAR_MOVIMENTACOES} para consultar.", "warn")
+        return
+    tabela_movimentacoes(rows, item, fonte)
+
+
+@dialogo(ATUALIZAR_MOVIMENTACOES, width="large", on_dismiss="rerun")
 def show_movimentacoes_dialog(
     titulo: str,
     rows: list[dict] | None = None,
@@ -1887,14 +2134,20 @@ def show_movimentacoes_dialog(
     busca_publica_url: str | None = None,
     notice: Callable[[], None] | None = None,
     ferramentas: Callable[[], None] | None = None,
+    ajuda: str | None = None,
+    consultar_rotulo: str = "Consultar",
+    novidades_item: dict | None = None,
+    fonte_unica: str | None = None,
 ) -> None:
+    if ajuda:
+        ajuda_da_janela(ajuda)
     st.markdown(f'<div class="eyebrow">{html.escape(titulo)}</div>', unsafe_allow_html=True)
 
     if notice is not None:
         notice()
 
     if consultar_action is not None:
-        if st.button("Consultar", type="primary", use_container_width=True, key="mov_dialog_consultar_action"):
+        if st.button(consultar_rotulo, type="primary", use_container_width=True, key="mov_dialog_consultar_action"):
             with st.spinner("Consultando..."):
                 consultar_action()
     elif consultar_proc is not None:
@@ -1904,7 +2157,7 @@ def show_movimentacoes_dialog(
             consultar_col, sincronizar_col = st.container(), None
         with consultar_col:
             st.link_button(
-                "Consultar",
+                consultar_rotulo,
                 consultar_link or "#",
                 type="primary",
                 use_container_width=True,
@@ -1963,52 +2216,32 @@ def show_movimentacoes_dialog(
                 source_widgets[chosen_source]()
                 if refresh is not None:
                     sources = refresh().get("sources", sources)
-            _render_movimentacoes_rows(sources.get(chosen_source, []))
+            _render_movimentacoes_rows(sources.get(chosen_source, []), novidades_item, chosen_source)
     else:
-        _render_movimentacoes_rows(rows or [])
+        _render_movimentacoes_rows(rows or [], novidades_item, fonte_unica)
 
 
-def _atualizar_e_informar_sei(processo: dict, prefixo: str) -> None:
-    """Cola os andamentos copiados do SEI e informa as movimentações por e-mail."""
-    chave = f"{prefixo}_{processo['org']}_{processo['number']}"
-    with st.expander("Atualizar movimentações", expanded=not processo.get("movements")):
-        st.caption("Abra o processo no SEI, copie as linhas da Lista de Andamentos e cole aqui.")
-        texto = st.text_area("Andamentos", height=130, key=f"sei_colar_{chave}", label_visibility="collapsed",
-                             placeholder="01/12/2026 10:30   UNIDADE   Processo recebido na unidade")
-        if st.button("Importar", key=f"sei_importar_{chave}", type="primary"):
-            lidos, novos = andamentos_sei.importar(processo, texto)
-            if novos:
-                st.success(f"{novos} movimentação(ões) nova(s).")
-            elif lidos:
-                st.info("Nada novo: essas movimentações já estavam registradas.")
-            else:
-                st.warning("Nenhuma movimentação reconhecida. Cada linha precisa começar com data e hora.")
+def _colar_andamentos_sei(processo: dict, chave: str) -> None:
+    """Cola os andamentos copiados do SEI (à mão ou pela extensão) e guarda os novos no processo."""
+    st.caption("Abra o processo no SEI, copie as linhas da Lista de Andamentos e cole aqui.")
+    texto = st.text_area("Andamentos", height=130, key=f"sei_colar_{chave}", label_visibility="collapsed",
+                         placeholder="01/12/2026 10:30   UNIDADE   Processo recebido na unidade")
+    if st.button("Importar", key=f"sei_importar_{chave}", type="primary"):
+        antes = movimentacoes_sei_processo(processo)
+        lidos, novos = andamentos_sei.importar(processo, texto)
+        if lidos:
+            novidades.registrar_consulta(processo, "SEI", antes)
+        if novos:
+            st.success(f"{novos} movimentação(ões) nova(s).")
+        elif lidos:
+            st.info("Nada novo: essas movimentações já estavam registradas.")
+        else:
+            st.warning("Nenhuma movimentação reconhecida. Cada linha precisa começar com data e hora.")
 
-    if not processo.get("movements"):
-        return
-    with st.expander("Informar por e-mail"):
-        modelo = escolher_modelo("modelos_movimentacao", processo, st.session_state.sei_processes, f"sei_aviso_modelo_{chave}")
-        if modelo is None:
-            return
-        assunto, corpo_padrao = modelos_email.preencher(modelo, {**_assinatura(), **andamentos_sei.campos_aviso(processo)})
-        para = st.text_input("Para", value=st.session_state.firm_profile.get("email") or "", key=f"sei_aviso_para_{chave}",
-                             help="Começa com o seu e-mail. Para mais de um, separe por vírgula.")
-        # A chave muda com o texto pronto, para os campos acompanharem o e-mail escolhido e as movimentações.
-        versao = zlib.crc32(f"{assunto}{corpo_padrao}".encode("utf-8"))
-        assunto = st.text_input("Assunto", value=assunto, key=f"sei_aviso_assunto_{chave}_{versao}")
-        corpo = st.text_area("Mensagem", value=corpo_padrao, height=240, key=f"sei_aviso_corpo_{chave}_{versao}")
-        destinatarios, invalidos = onboarding.ler_emails(para)
-        if invalidos or not destinatarios:
-            st.caption("Informe um e-mail válido para enviar.")
-        elif not email_sender_ready():
-            with st.container(key=f"solicitar_send_options_{chave}"):
-                _botoes_envio_manual(destinatarios, assunto, corpo, chave)
-        elif st.button("Enviar e-mail", key=f"sei_aviso_enviar_{chave}", type="primary"):
-            ok, mensagem = enviar_email(destinatarios, assunto, corpo)
-            if ok:
-                st.success("E-mail enviado.")
-            else:
-                st.error(f"Falha ao enviar: {mensagem}")
+
+def _quadro_colar_andamentos_sei(processo: dict) -> None:
+    with st.expander("Colar andamentos do SEI", expanded=not processo.get("movements")):
+        _colar_andamentos_sei(processo, f"janela_{processo['org']}_{processo['number']}")
 
 
 def abrir_movimentacoes_sei(processo: dict) -> None:
@@ -2016,7 +2249,11 @@ def abrir_movimentacoes_sei(processo: dict) -> None:
         f"{processo['org']} · {processo['number']}",
         consultar_link=sei_consultar_link(processo),
         consultar_proc=processo,
-        ferramentas=lambda: _atualizar_e_informar_sei(processo, "janela"),
+        ferramentas=lambda: _quadro_colar_andamentos_sei(processo),
+        ajuda=SEI_AJUDA["atualizar"],
+        consultar_rotulo=CONSULTAR_EM["SEI"],
+        novidades_item=processo,
+        fonte_unica="SEI",
         refresh=lambda: {"rows": movimentacoes_sei_processo(processo),
                          "ultima_atualizacao": processo.get("last_query")},
     )
@@ -2056,14 +2293,6 @@ def movimentacoes_sei_processo(processo: dict) -> list[dict]:
         {"Data": parse_date_value(m.get("data")), "Unidade": m.get("unidade"), "Descrição": m.get("descricao")}
         for m in processo.get("movements", [])
     ]
-
-
-def ultima_movimentacao_sei(processo: dict):
-    movimentos = movimentacoes_sei_processo(processo)
-    if not movimentos:
-        return None, None
-    ultima = max(movimentos, key=lambda m: m.get("Data") or date.min)
-    return ultima.get("Data"), ultima.get("Descrição")
 
 
 def movimentacoes_cnpj(cnpj_key: str) -> list[dict]:
@@ -2251,10 +2480,15 @@ def _fetch_dje_processo_dados(parsed: NumeroProcessoCNJ) -> dict:
 def _aplicar_dje_processo_dados(process_number: str, dados: dict) -> tuple[bool, list[str]]:
     """Grava em st.session_state o resultado de `_fetch_dje_processo_dados` — só na thread principal."""
     obteve_dados = False
+    item = next((p for p in st.session_state.processes if p["number"] == process_number), None)
     if dados["djen_response"] is not None:
+        if item is not None:
+            novidades.registrar_consulta(item, "Diário (DJEN)", dje_djen_rows(process_number))
         st.session_state.djen_results[process_number] = dados["djen_response"]
         obteve_dados = True
     if dados["datajud_result"] is not None:
+        if item is not None:
+            novidades.registrar_consulta(item, "Movimentações (DataJud)", dje_datajud_rows(process_number))
         st.session_state.datajud_results[process_number] = dados["datajud_result"]
         obteve_dados = True
     if obteve_dados:
@@ -2334,6 +2568,9 @@ def _fetch_dje_cnpj_dados(cnpj_item: dict) -> dict:
 def _aplicar_dje_cnpj_dados(cnpj_key: str, dados: dict) -> tuple[bool, list[str]]:
     """Grava em st.session_state o resultado de `_fetch_dje_cnpj_dados` — só na thread principal."""
     if dados["djen_response"] is not None:
+        item = next((c for c in st.session_state.monitored_cnpjs if c["cnpj"] == cnpj_key), None)
+        if item is not None:
+            novidades.registrar_consulta(item, "Diário (DJEN)", movimentacoes_cnpj(cnpj_key))
         st.session_state.djen_cnpj_results[cnpj_key] = dados["djen_response"]
         st.session_state.cnpj_query_timestamps[cnpj_key] = datetime.now()
         return True, []
@@ -2536,6 +2773,7 @@ def show_edit_process_dialog(index: int) -> None:
                 if st.session_state.process_number == item["number"]:
                     st.session_state.process_number = normalized
                 st.session_state.processes[index] = {
+                    **item,
                     "number": normalized,
                     "label": edit_label.strip() or "Processo monitorado",
                     "responsavel": edit_responsavel.strip(),
@@ -2546,6 +2784,7 @@ def show_edit_process_dialog(index: int) -> None:
             st.error(str(exc))
     if remove:
         removed = st.session_state.processes.pop(index)
+        _documentos_do_removido("DJe", removed)
         if st.session_state.process_number == removed["number"]:
             st.session_state.process_number = (
                 st.session_state.processes[0]["number"] if st.session_state.processes else ""
@@ -2575,6 +2814,7 @@ def show_edit_cnpj_dialog(index: int) -> None:
             st.warning("Esse CNPJ já está monitorado.")
         else:
             st.session_state.monitored_cnpjs[index] = {
+                **item,
                 "cnpj": digits,
                 "label": edit_label.strip(),
                 "interessado": edit_interessado.strip(),
@@ -2583,27 +2823,9 @@ def show_edit_cnpj_dialog(index: int) -> None:
             st.success("CNPJ atualizado.")
             st.rerun()
     if remove:
-        st.session_state.monitored_cnpjs.pop(index)
+        _documentos_do_removido("CNPJ", st.session_state.monitored_cnpjs.pop(index))
         st.success("CNPJ removido.")
         st.rerun()
-
-
-@dialogo("Filtrar processos")
-def show_process_filter_dialog() -> None:
-    filters = st.session_state.setdefault("processo_filters", {"orgaos": []})
-    orgao_options = sorted({resolve_orgao_label(p["number"]) for p in st.session_state.processes})
-    selected_orgaos = st.multiselect(
-        "Órgão", orgao_options, default=[o for o in filters["orgaos"] if o in orgao_options], key="processo_filter_orgaos_input"
-    )
-    apply_col, clear_col = st.columns(2)
-    with apply_col:
-        if st.button("Aplicar filtros", key="processo_filter_apply", type="primary", use_container_width=True):
-            st.session_state.processo_filters = {"orgaos": selected_orgaos}
-            st.rerun()
-    with clear_col:
-        if st.button("Limpar filtros", key="processo_filter_clear", use_container_width=True):
-            st.session_state.processo_filters = {"orgaos": []}
-            st.rerun()
 
 
 @dialogo("Cadastrar processo administrativo")
@@ -2617,22 +2839,10 @@ def show_add_sei_process_dialog(sei_org_name: str | None = None) -> None:
 
     sei_forma_acesso = st.selectbox("Forma de acesso", SEI_FORMAS_ACESSO, key=f"sei_forma_{key_suffix}")
 
-    org_credenciais: list[dict] = []
-    link_labels: list[str] = []
+    link_escolha: dict = {}
     sei_link_text = ""
     if sei_forma_acesso == "Restrito":
-        org_credenciais = credenciais_com_link_do_orgao(sei_org_selected)
-        link_labels = ["(nenhum)"] + [credencial_link_label(c) for c in org_credenciais]
-        link_select_col, link_add_col = st.columns([5, 1])
-        with link_select_col:
-            sei_link_choice = st.selectbox("Link de acesso", link_labels, key=f"sei_link_choice_{key_suffix}")
-        with link_add_col:
-            st.markdown("<div style='height:1.6rem'></div>", unsafe_allow_html=True)
-            if st.button("+", key=f"sei_link_add_{key_suffix}", help="Cadastrar link de acesso em Links e E-mails", use_container_width=True):
-                st.session_state.active_module = "Links e E-mails"
-                st.rerun()
-        if not org_credenciais:
-            st.caption(f"Nenhum link cadastrado para {sei_org_selected} ainda. Use o botão \"+\" para cadastrar um em Links e E-mails.")
+        link_escolha = campo_link_de_acesso(sei_org_selected, f"sei_link_{key_suffix}")
     else:
         sei_link_text = st.text_input(
             "Link de acesso", placeholder="https://sei.orgao.gov.br/... (opcional)", key=f"sei_link_text_{key_suffix}"
@@ -2642,6 +2852,8 @@ def show_add_sei_process_dialog(sei_org_name: str | None = None) -> None:
         sei_number = st.text_input("Número do processo", placeholder="Ex.: 58000.012345/2026-11", key=f"sei_number_{key_suffix}")
         sei_interessado = st.text_input("Interessado", placeholder="Ex.: Federação X", key=f"sei_interessado_{key_suffix}")
         sei_responsavel = st.text_input("Responsável", placeholder="Ex.: Advogado(a) responsável", key=f"sei_responsavel_{key_suffix}")
+        sei_tipo = st.text_input("Tipo de processo", placeholder="Ex.: Licitação, Recurso administrativo (opcional)",
+                                 key=f"sei_tipo_{key_suffix}")
         sei_sistema_origem = st.text_input("Sistema de origem", value="SEI", placeholder="Ex.: SEI", key=f"sei_sistema_{key_suffix}")
         sei_add = st.form_submit_button("Cadastrar processo", use_container_width=True)
     if sei_add:
@@ -2649,10 +2861,11 @@ def show_add_sei_process_dialog(sei_org_name: str | None = None) -> None:
             st.warning("Informe o número do processo.")
         elif any(p["number"] == sei_number.strip() and p["org"] == sei_org_selected for p in st.session_state.sei_processes):
             st.warning("Esse processo já está cadastrado para este órgão.")
+        elif "novo" in link_escolha and not link_escolha["novo"]["link"]:
+            st.warning("Informe o link de acesso do novo link, ou escolha outra opção em Link de acesso.")
         else:
             if sei_forma_acesso == "Restrito":
-                link_choice_index = link_labels.index(sei_link_choice)
-                resolved_link = "" if link_choice_index == 0 else org_credenciais[link_choice_index - 1]["link"]
+                resolved_link = link_escolhido(link_escolha, sei_org_selected, sei_number.strip())
             else:
                 resolved_link = sei_link_text.strip()
             st.session_state.sei_processes.append({
@@ -2661,57 +2874,13 @@ def show_add_sei_process_dialog(sei_org_name: str | None = None) -> None:
                 "interessado": sei_interessado.strip(),
                 "responsavel": sei_responsavel.strip(),
                 "sistema_origem": sei_sistema_origem.strip() or "SEI",
+                "tipo": sei_tipo.strip(),
                 "forma_acesso": sei_forma_acesso,
                 "link": resolved_link,
                 "movements": [],
                 "last_query": None,
             })
             st.success("Processo cadastrado.")
-            st.rerun()
-
-
-@dialogo("Filtrar processos")
-def show_sei_todos_filter_dialog() -> None:
-    filters = st.session_state.setdefault("sei_todos_filters", {"orgaos": [], "status": []})
-    orgao_options = sorted({p["org"] for p in st.session_state.sei_processes})
-    selected_orgaos = st.multiselect(
-        "Órgão", orgao_options, default=[o for o in filters["orgaos"] if o in orgao_options], key="sei_todos_filter_orgaos_input"
-    )
-    selected_status = st.multiselect(
-        "Status do link",
-        SEI_LINK_STATUS_CATEGORIES,
-        default=[s for s in filters["status"] if s in SEI_LINK_STATUS_CATEGORIES],
-        key="sei_todos_filter_status_input",
-    )
-    apply_col, clear_col = st.columns(2)
-    with apply_col:
-        if st.button("Aplicar filtros", key="sei_todos_filter_apply", type="primary", use_container_width=True):
-            st.session_state.sei_todos_filters = {"orgaos": selected_orgaos, "status": selected_status}
-            st.rerun()
-    with clear_col:
-        if st.button("Limpar filtros", key="sei_todos_filter_clear", use_container_width=True):
-            st.session_state.sei_todos_filters = {"orgaos": [], "status": []}
-            st.rerun()
-
-
-@dialogo("Filtrar processos")
-def show_sei_filter_dialog(sei_org_name: str) -> None:
-    state_key = f"sei_filters_{sei_org_name}"
-    filters = st.session_state.setdefault(state_key, {"formas_acesso": []})
-    selected_formas = st.multiselect(
-        "Forma de acesso",
-        SEI_FORMAS_ACESSO,
-        default=[f for f in filters["formas_acesso"] if f in SEI_FORMAS_ACESSO],
-        key=f"sei_filter_formas_input_{sei_org_name}",
-    )
-    apply_col, clear_col = st.columns(2)
-    with apply_col:
-        if st.button("Aplicar filtros", key=f"sei_filter_apply_{sei_org_name}", type="primary", use_container_width=True):
-            st.session_state[state_key] = {"formas_acesso": selected_formas}
-            st.rerun()
-    with clear_col:
-        if st.button("Limpar filtros", key=f"sei_filter_clear_{sei_org_name}", use_container_width=True):
-            st.session_state[state_key] = {"formas_acesso": []}
             st.rerun()
 
 
@@ -2734,30 +2903,6 @@ def show_add_sei_orgao_dialog() -> None:
             st.rerun()
 
 
-@dialogo("Filtrar processos")
-def show_sei_cadastro_todos_filter_dialog() -> None:
-    filters = st.session_state.setdefault("sei_filters_todos", {"formas_acesso": [], "orgaos": []})
-    orgao_options = sorted({p["org"] for p in st.session_state.sei_processes})
-    selected_orgaos = st.multiselect(
-        "Órgão", orgao_options, default=[o for o in filters["orgaos"] if o in orgao_options], key="sei_cadastro_todos_filter_orgaos_input"
-    )
-    selected_formas = st.multiselect(
-        "Forma de acesso",
-        SEI_FORMAS_ACESSO,
-        default=[f for f in filters["formas_acesso"] if f in SEI_FORMAS_ACESSO],
-        key="sei_cadastro_todos_filter_formas_input",
-    )
-    apply_col, clear_col = st.columns(2)
-    with apply_col:
-        if st.button("Aplicar filtros", key="sei_cadastro_todos_filter_apply", type="primary", use_container_width=True):
-            st.session_state.sei_filters_todos = {"formas_acesso": selected_formas, "orgaos": selected_orgaos}
-            st.rerun()
-    with clear_col:
-        if st.button("Limpar filtros", key="sei_cadastro_todos_filter_clear", use_container_width=True):
-            st.session_state.sei_filters_todos = {"formas_acesso": [], "orgaos": []}
-            st.rerun()
-
-
 @dialogo("Editar processo administrativo")
 def show_edit_sei_process_dialog(index: int) -> None:
     item = st.session_state.sei_processes[index]
@@ -2777,30 +2922,10 @@ def show_edit_sei_process_dialog(index: int) -> None:
         key=f"sei_edit_forma_{index}",
     )
 
-    edit_org_credenciais: list[dict] = []
-    edit_link_labels: list[str] = []
+    edit_link_escolha: dict = {}
     edit_link_text = ""
     if edit_forma_acesso == "Restrito":
-        edit_org_credenciais = credenciais_com_link_do_orgao(edit_org)
-        edit_link_labels = ["(nenhum)"] + [credencial_link_label(c) for c in edit_org_credenciais]
-        current_link = item.get("link") or ""
-        edit_link_links = [c["link"] for c in edit_org_credenciais]
-        edit_link_default_index = edit_link_links.index(current_link) + 1 if current_link in edit_link_links else 0
-
-        edit_link_select_col, edit_link_add_col = st.columns([5, 1])
-        with edit_link_select_col:
-            edit_link_choice = st.selectbox(
-                "Link de acesso", edit_link_labels, index=edit_link_default_index, key=f"sei_edit_link_choice_{index}"
-            )
-        with edit_link_add_col:
-            st.markdown("<div style='height:1.6rem'></div>", unsafe_allow_html=True)
-            if st.button(
-                "+", key=f"sei_edit_link_add_{index}", help="Cadastrar link de acesso em Links e E-mails", use_container_width=True
-            ):
-                st.session_state.active_module = "Links e E-mails"
-                st.rerun()
-        if not edit_org_credenciais:
-            st.caption(f"Nenhum link cadastrado para {edit_org} ainda. Use o botão \"+\" para cadastrar um em Links e E-mails.")
+        edit_link_escolha = campo_link_de_acesso(edit_org, f"sei_edit_link_{index}", item.get("link") or "")
     else:
         edit_link_text = st.text_input(
             "Link de acesso", value=item.get("link") or "", placeholder="https://sei.orgao.gov.br/... (opcional)",
@@ -2811,6 +2936,8 @@ def show_edit_sei_process_dialog(index: int) -> None:
         edit_number = st.text_input("Número do processo", value=item["number"])
         edit_interessado = st.text_input("Interessado", value=item.get("interessado") or "")
         edit_responsavel = st.text_input("Responsável", value=item.get("responsavel") or "")
+        edit_tipo = st.text_input("Tipo de processo", value=item.get("tipo") or "",
+                                  placeholder="Ex.: Licitação, Recurso administrativo (opcional)")
         edit_sistema_origem = st.text_input("Sistema de origem", value=item.get("sistema_origem") or "SEI")
         save_col, remove_col = st.columns(2)
         with save_col:
@@ -2825,12 +2952,11 @@ def show_edit_sei_process_dialog(index: int) -> None:
             for i, p in enumerate(st.session_state.sei_processes)
         ):
             st.warning("Esse processo já está cadastrado para este órgão.")
+        elif "novo" in edit_link_escolha and not edit_link_escolha["novo"]["link"]:
+            st.warning("Informe o link de acesso do novo link, ou escolha outra opção em Link de acesso.")
         else:
             if edit_forma_acesso == "Restrito":
-                edit_link_choice_index = edit_link_labels.index(edit_link_choice)
-                edit_resolved_link = (
-                    "" if edit_link_choice_index == 0 else edit_org_credenciais[edit_link_choice_index - 1]["link"]
-                )
+                edit_resolved_link = link_escolhido(edit_link_escolha, edit_org, edit_number.strip())
             else:
                 edit_resolved_link = edit_link_text.strip()
             st.session_state.sei_processes[index] = {
@@ -2840,85 +2966,16 @@ def show_edit_sei_process_dialog(index: int) -> None:
                 "interessado": edit_interessado.strip(),
                 "responsavel": edit_responsavel.strip(),
                 "sistema_origem": edit_sistema_origem.strip() or "SEI",
+                "tipo": edit_tipo.strip(),
                 "forma_acesso": edit_forma_acesso,
                 "link": edit_resolved_link,
             }
             st.success("Processo atualizado.")
             st.rerun()
     if remove:
-        st.session_state.sei_processes.pop(index)
+        _documentos_do_removido("SEI", st.session_state.sei_processes.pop(index))
         st.success("Processo removido.")
         st.rerun()
-
-
-@dialogo("Filtrar processos TCU")
-def show_tcu_filter_dialog() -> None:
-    filters = st.session_state.setdefault("tcu_filters", {"tipos": []})
-    tipo_options = sorted({p.get("tipo") for p in st.session_state.tcu_processes if p.get("tipo")})
-    selected_tipos = st.multiselect(
-        "Tipo", tipo_options, default=[t for t in filters["tipos"] if t in tipo_options], key="tcu_filter_tipos_input"
-    )
-    apply_col, clear_col = st.columns(2)
-    with apply_col:
-        if st.button("Aplicar filtros", key="tcu_filter_apply", type="primary", use_container_width=True):
-            st.session_state.tcu_filters = {"tipos": selected_tipos}
-            st.rerun()
-    with clear_col:
-        if st.button("Limpar filtros", key="tcu_filter_clear", use_container_width=True):
-            st.session_state.tcu_filters = {"tipos": []}
-            st.rerun()
-
-
-@dialogo("Filtrar processos")
-def show_painel_proc_filter_dialog() -> None:
-    filters = st.session_state.setdefault("painel_proc_filters", {"sistemas": [], "responsaveis": []})
-    sistema_options = [s for s in ["DJe", "SEI", "TCU"] if conector_ativo(s)]
-    selected_sistemas = st.multiselect(
-        "Sistema",
-        sistema_options,
-        default=[s for s in filters["sistemas"] if s in sistema_options],
-        key="painel_proc_filter_sistemas_input",
-    )
-    responsavel_options = sorted({
-        item.get("responsavel") or "não informado"
-        for item in st.session_state.processes + st.session_state.sei_processes + st.session_state.tcu_processes
-    })
-    selected_responsaveis = st.multiselect(
-        "Responsável",
-        responsavel_options,
-        default=[r for r in filters["responsaveis"] if r in responsavel_options],
-        key="painel_proc_filter_responsaveis_input",
-    )
-    apply_col, clear_col = st.columns(2)
-    with apply_col:
-        if st.button("Aplicar filtros", key="painel_proc_filter_apply", type="primary", use_container_width=True):
-            st.session_state.painel_proc_filters = {"sistemas": selected_sistemas, "responsaveis": selected_responsaveis}
-            st.rerun()
-    with clear_col:
-        if st.button("Limpar filtros", key="painel_proc_filter_clear", use_container_width=True):
-            st.session_state.painel_proc_filters = {"sistemas": [], "responsaveis": []}
-            st.rerun()
-
-
-@dialogo("Filtrar CNPJs")
-def show_painel_cnpj_filter_dialog() -> None:
-    filters = st.session_state.setdefault("painel_cnpj_filters", {"responsaveis": []})
-    responsavel_options = sorted({item.get("responsavel") or "não informado" for item in st.session_state.monitored_cnpjs})
-    selected_responsaveis = st.multiselect(
-        "Responsável",
-        responsavel_options,
-        default=[r for r in filters["responsaveis"] if r in responsavel_options],
-        key="painel_cnpj_filter_responsaveis_input",
-    )
-    apply_col, clear_col = st.columns(2)
-    with apply_col:
-        if st.button("Aplicar filtros", key="painel_cnpj_filter_apply", type="primary", use_container_width=True):
-            st.session_state.painel_cnpj_filters = {"responsaveis": selected_responsaveis}
-            st.rerun()
-    with clear_col:
-        if st.button("Limpar filtros", key="painel_cnpj_filter_clear", use_container_width=True):
-            st.session_state.painel_cnpj_filters = {"responsaveis": []}
-            st.rerun()
 
 
 DJE_BULK_CONSULTA_CONCORRENCIA = 5  # nº de consultas simultâneas — bem abaixo do limite de 120/min do DataJud
@@ -3120,7 +3177,7 @@ def show_edit_tcu_process_dialog(index: int) -> None:
                 st.success("Processo atualizado.")
                 st.rerun()
     if remove:
-        st.session_state.tcu_processes.pop(index)
+        _documentos_do_removido("TCU", st.session_state.tcu_processes.pop(index))
         st.success("Processo removido.")
         st.rerun()
 
@@ -3157,10 +3214,6 @@ MONITORAMENTO_INFO = {
 }
 
 
-@dialogo("Como funciona esta consulta")
-def show_monitoramento_info_dialog(sistema: str) -> None:
-    st.markdown(f'<div class="eyebrow">{html.escape(sistema)}</div>', unsafe_allow_html=True)
-    st.write(MONITORAMENTO_INFO.get(sistema, "Informações não disponíveis para este sistema."))
 
 
 if "firm_profile" not in st.session_state:
@@ -3336,15 +3389,16 @@ def _primeiros_passos(perfil: dict) -> list[dict]:
                             or st.session_state.get("tcu_processes"))
         passos.append({"chave": "processo", "titulo": f"Cadastrar o primeiro processo do {alvo}",
                        "texto": "O gestorjus passa a acompanhar as movimentações para você.",
-                       "feito": tem_processo, "acao": "Cadastro", "sistema": alvo})
+                       "feito": tem_processo, "acao": f"{PROCESSOS_CNPJ} › Cadastro", "sistema": alvo})
     if conector_ativo("DJe"):
         passos.append({"chave": "cnpj", "titulo": "Monitorar um CNPJ no Diário (DJEN)",
                        "texto": "Publicações em nome do escritório ou de clientes.",
-                       "feito": bool(st.session_state.get("monitored_cnpjs")), "acao": "Cadastro", "sistema": "DJe"})
+                       "feito": bool(st.session_state.get("monitored_cnpjs")), "acao": f"{PROCESSOS_CNPJ} › Cadastro",
+                       "sistema": "DJe"})
     passos.append({"chave": "gmail", "titulo": "Ativar o envio automático de e-mails",
                    "texto": "Envie os pedidos de renovação de links direto pelo app.",
                    "feito": email_sender_ready(),
-                   "acao": "Links e E-mails"})
+                   "acao": "Links e E-mails › E-mails padrão"})
     if admin:
         resumo = _resumo_equipe(perfil)
         passos.append({"chave": "equipe", "titulo": "Convidar um colega",
@@ -3361,7 +3415,7 @@ def _executar_passo(passo: dict) -> None:
         st.session_state.pop(_EQUIPE_RESUMO, None)
         show_equipe_dialog()
     else:
-        st.session_state.active_module = passo["acao"]
+        ir_para(passo["acao"])
         if passo.get("sistema"):
             st.session_state.cadastro_sistema = passo["sistema"]
         st.rerun()
@@ -3573,7 +3627,7 @@ def render_configuracoes() -> None:
 def render_tutoriais() -> None:
     destino = tutoriais.render(CONECTORES_ATIVOS)
     if destino:
-        st.session_state.active_module = None if destino == "Home" else destino
+        ir_para(destino)
         st.rerun()
 
 
@@ -3590,7 +3644,7 @@ def render_documentacao() -> None:
                 if ferramenta.abrir in janelas:
                     janelas[ferramenta.abrir]()
                 else:
-                    st.session_state.active_module = ferramenta.abrir
+                    ir_para(ferramenta.abrir)
                     st.rerun()
 
 
@@ -3702,6 +3756,1167 @@ elif _boas_vindas == "pulado":
              icon=":material/check_circle:")
 
 
+def _tcu_paste_import_widget(proc: dict) -> None:
+    with st.expander(
+        "Colar histórico do Conecta TCU",
+        expanded=not proc.get("movements_conecta"),
+    ):
+        st.caption(
+            "Na aba HISTÓRICO do Conecta TCU, selecione e copie as linhas do processo e cole abaixo. "
+            "Formato esperado por linha: \"DD/MM/AAAA HH:MM:SS - descrição\"."
+        )
+        tcu_conecta_texto = st.text_area(
+            "Colar histórico",
+            height=150,
+            key=f"painel_tcu_conecta_paste_{proc['number']}",
+            label_visibility="collapsed",
+        )
+        if st.button("Importar", key=f"painel_tcu_conecta_import_{proc['number']}"):
+            tcu_conecta_novos = importar_historico_conecta_tcu(proc, tcu_conecta_texto)
+            if tcu_conecta_novos:
+                st.success(f"{tcu_conecta_novos} movimentação(ões) nova(s) importada(s).")
+            else:
+                st.warning("Nenhuma movimentação nova reconhecida nesse texto.")
+
+def abrir_movimentacoes_item(kind: str, item: dict) -> None:
+    """Abre a janela "Atualizar movimentações" de um processo (DJe, SEI, TCU) ou CNPJ."""
+    if kind == "DJe":
+        show_movimentacoes_dialog(
+            f"{item['label']} · {item['number']}",
+            ultima_atualizacao=st.session_state.query_timestamps.get(item["number"]),
+            consultar_action=lambda numero=item["number"]: consultar_dje_processo(numero),
+            refresh=lambda numero=item["number"]: {
+                "sources": {
+                    "Movimentações (DataJud)": dje_datajud_rows(numero),
+                    "Diário (DJEN)": dje_djen_rows(numero),
+                },
+                "ultima_atualizacao": st.session_state.query_timestamps.get(numero),
+            },
+            sources={
+                "Movimentações (DataJud)": dje_datajud_rows(item["number"]),
+                "Diário (DJEN)": dje_djen_rows(item["number"]),
+            },
+            default_source="Movimentações (DataJud)",
+            notice=lambda numero=item["number"]: _render_dje_dialog_notices(numero),
+            ajuda=MONITORAMENTO_INFO["DJe"],
+            consultar_rotulo=CONSULTAR_EM["DJe"],
+            novidades_item=item,
+        )
+    elif kind == "TCU":
+        _tcu_conectado_painel = gmail_pode_ler_caixa()
+        show_movimentacoes_dialog(
+            f"TCU · {item['number']}",
+            ultima_atualizacao=item.get("last_query"),
+            consultar_link=item.get("conecta_url") or tcu_conecta_url(item["number"]),
+            consultar_proc=item,
+            refresh=lambda proc=item: {
+                "sources": {
+                    "Push": movimentacoes_tcu_processo(proc),
+                    "Conecta TCU": movimentacoes_tcu_conecta(proc),
+                },
+                "ultima_atualizacao": proc.get("last_query"),
+            },
+            sources={
+                "Push": movimentacoes_tcu_processo(item),
+                "Conecta TCU": movimentacoes_tcu_conecta(item),
+            },
+            default_source="Push",
+            source_widgets={"Conecta TCU": lambda proc=item: _tcu_paste_import_widget(proc)},
+            sincronizar_action=sincronizar_tcu_push,
+            sincronizar_disabled=not _tcu_conectado_painel,
+            sincronizar_help=(
+                "Lê a caixa do Gmail conectado em busca de e-mails de push do TCU."
+                if _tcu_conectado_painel else TCU_SEM_LEITURA_MSG
+            ),
+            busca_publica_url=tcu_pesquisa_publica_url(item["number"]),
+            ajuda=MONITORAMENTO_INFO["TCU"],
+            consultar_rotulo=CONSULTAR_EM["TCU"],
+            novidades_item=item,
+        )
+    elif kind == "CNPJ":
+        show_movimentacoes_dialog(
+            item["label"],
+            ultima_atualizacao=st.session_state.cnpj_query_timestamps.get(item["cnpj"]),
+            consultar_action=lambda cnpj_item=item: consultar_dje_cnpj(cnpj_item),
+            ajuda=MONITORAMENTO_INFO["DJe"],
+            consultar_rotulo=CONSULTAR_EM["CNPJ"],
+            novidades_item=item,
+            refresh=lambda cnpj_item=item: {
+                "sources": {
+                    "Movimentações (DJe)": [],
+                    "Diário (DJEN)": movimentacoes_cnpj(cnpj_item["cnpj"]),
+                },
+                "ultima_atualizacao": st.session_state.cnpj_query_timestamps.get(cnpj_item["cnpj"]),
+            },
+            sources={
+                "Movimentações (DJe)": [],
+                "Diário (DJEN)": movimentacoes_cnpj(item["cnpj"]),
+            },
+            default_source="Diário (DJEN)",
+            unavailable_sources={"Movimentações (DJe)": DJE_CNPJ_NOT_IMPLEMENTED_MSG},
+            notice=_djen_notice_for(st.session_state.djen_cnpj_results.get(item["cnpj"])),
+        )
+    else:
+        abrir_movimentacoes_sei(item)
+
+
+# ---------------------------------------------------------------------------
+# Processos e CNPJ: o Cadastro e os Itens monitorados, com a página de cada item.
+# ---------------------------------------------------------------------------
+
+PROCESSOS_CNPJ = "Processos e CNPJ"
+PC_SECOES = ("Itens monitorados", "Cadastro")
+LISTA_DO_ITEM = {"DJe": "processes", "CNPJ": "monitored_cnpjs", "SEI": "sei_processes", "TCU": "tcu_processes"}
+ITENS_POR_VEZ = 25
+
+
+def ir_para(destino: str) -> None:
+    """Abre uma tela pelo nome do menu. "Processos e CNPJ › Cadastro" abre também a parte de cima."""
+    modulo, _, secao = destino.partition(" › ")
+    st.session_state.active_module = None if modulo == "Home" else modulo
+    if secao:
+        st.session_state["pc_secao" if modulo == PROCESSOS_CNPJ else "le_secao"] = secao
+    if modulo == PROCESSOS_CNPJ:
+        st.session_state.pop("pc_item", None)
+
+
+def _trocar_secao(estado: str, nome: str) -> None:
+    st.session_state[estado] = nome
+    if estado == "pc_secao":
+        st.session_state.pop("pc_item", None)  # o menu sempre volta para a lista
+
+
+def menu_de_secoes(estado: str, secoes: tuple[str, ...]) -> str:
+    """O menu do topo das páginas com partes (Links e E-mails, Processos e CNPJ): os nomes em texto grande,
+    lado a lado, a parte aberta preenchida."""
+    if st.session_state.get(estado) not in secoes:
+        st.session_state[estado] = secoes[0]
+    secao = st.session_state[estado]
+    with st.container(key=f"menu_secoes_{estado}"):
+        for i, (coluna, nome) in enumerate(zip(st.columns(len(secoes), gap="small"), secoes)):
+            with coluna:
+                st.button(nome, key=f"{estado}_menu_{i}", type="primary" if nome == secao else "tertiary",
+                          use_container_width=True, on_click=_trocar_secao, args=(estado, nome))
+    return secao
+
+
+def ref_do_item(kind: str, item: dict) -> str:
+    """Como o app reconhece um item entre as telas e os documentos guardados com ele. A identificação nasce
+    na primeira vez que o item aparece e fica nele: trocar o número na edição não solta os documentos."""
+    return f"{kind}:{item.setdefault('id', uuid.uuid4().hex[:12])}"
+
+
+def _chave(ref: str) -> str:
+    """Um pedaço de chave de widget (e de classe CSS) sem os dois-pontos."""
+    return ref.replace(":", "_")
+
+
+def _dados_datajud(numero: str) -> dict:
+    return (st.session_state.datajud_results.get(numero) or {}).get("source") or {}
+
+
+def descrever_item(kind: str, item: dict) -> dict:
+    """Um processo (DJe, SEI, TCU) ou CNPJ do jeito que a lista, a página do item e o extrato usam."""
+    if kind == "CNPJ":
+        fontes = {"Diário (DJEN)": movimentacoes_cnpj(item["cnpj"])}
+        titulo, nome, tipo = format_cnpj_br(item["cnpj"]), item.get("label") or "", None
+    elif kind == "DJe":
+        fontes = {"Movimentações (DataJud)": dje_datajud_rows(item["number"]), "Diário (DJEN)": dje_djen_rows(item["number"])}
+        titulo, nome = item["number"], item.get("label") or ""
+        tipo = (_dados_datajud(item["number"]).get("classe") or {}).get("nome") or item.get("tipo")
+    elif kind == "SEI":
+        fontes = {"SEI": movimentacoes_sei_processo(item)}
+        titulo, nome, tipo = item["number"], item.get("interessado") or "", item.get("tipo")
+    else:
+        fontes = {"Push": movimentacoes_tcu_processo(item), "Conecta TCU": movimentacoes_tcu_conecta(item)}
+        titulo, nome, tipo = item["number"], item.get("interessado") or "", item.get("tipo")
+    return {
+        "ref": ref_do_item(kind, item), "kind": kind, "item": item,
+        "sistema": "DJe" if kind == "CNPJ" else kind,
+        "tipo_item": "CNPJ" if kind == "CNPJ" else "Processo",
+        "titulo": titulo,
+        "nome": nome,  # a razão social do CNPJ; o interessado do processo
+        "interessado": (item.get("interessado") if kind == "CNPJ" else nome) or "não informado",
+        "orgao": orgao_do_processo(kind, item),
+        "responsavel": responsavel_de(item),
+        "tipo_processo": tipo,
+        "fontes": fontes,
+        "ultima_consulta": ultima_consulta_de(kind, item),
+        "metricas": monitorados.metricas(fontes),
+    }
+
+
+def itens_monitorados() -> list[dict]:
+    grupos = []
+    if conector_ativo("DJe"):
+        grupos += [("DJe", st.session_state.processes), ("CNPJ", st.session_state.monitored_cnpjs)]
+    if conector_ativo("SEI"):
+        grupos.append(("SEI", st.session_state.sei_processes))
+    if conector_ativo("TCU"):
+        grupos.append(("TCU", st.session_state.tcu_processes))
+    return [descrever_item(kind, item) for kind, itens in grupos for item in itens]
+
+
+def achar_item(ref: Optional[str]) -> Optional[dict]:
+    return next((desc for desc in itens_monitorados() if desc["ref"] == ref), None) if ref else None
+
+
+def rotulo_do_item(desc: dict) -> str:
+    """"SEI · 00400-1/2026 · Federação X", nas listas de escolha."""
+    partes = ["CNPJ" if desc["kind"] == "CNPJ" else desc["sistema"], desc["titulo"], desc["nome"]]
+    return " · ".join(parte for parte in partes if parte)
+
+
+def cabecalho_do_item(desc: dict) -> str:
+    """"SEI · Secretaria de Justiça · Licitação": sistema, órgão (quando não é o próprio sistema) e tipo."""
+    partes = ["CNPJ" if desc["kind"] == "CNPJ" else desc["sistema"], desc["orgao"], desc["tipo_processo"]]
+    vistas: list[str] = []
+    for parte in partes:
+        if parte and parte not in vistas:
+            vistas.append(parte)
+    return " · ".join(vistas)
+
+
+def novas_na_ultima_consulta(desc: dict) -> Optional[int]:
+    """Quantas movimentações a última consulta trouxe, somando as fontes. None se nunca se soube (novidades.py)."""
+    marcas = [novidades.marcar(desc["item"], fonte, linhas) for fonte, linhas in desc["fontes"].items()]
+    conhecidas = [marca for marca in marcas if marca is not None]
+    return sum(sum(marca) for marca in conhecidas) if conhecidas else None
+
+
+def _consultado(momento: Optional[datetime]) -> str:
+    rotulo = ultima_consulta_label(momento)
+    return "nunca consultado" if rotulo == "Nunca consultado" else f"consultado {rotulo.lower()}"
+
+
+def _quando(momento: Optional[datetime]) -> str:
+    return f"{momento:%d/%m/%Y} às {momento:%H:%M}" if momento else "nunca consultado"
+
+
+def _curto(texto: Optional[str], tamanho: int = 80) -> str:
+    texto = " ".join(str(texto or "").split())
+    return texto if len(texto) <= tamanho else texto[:tamanho - 1].rstrip() + "…"
+
+
+def campos_do_item(desc: dict) -> list[tuple[str, str]]:
+    """Os dados do item, na página dele e no extrato."""
+    item = desc["item"]
+    if desc["kind"] == "CNPJ":
+        return [("CNPJ", desc["titulo"]), ("Razão social", desc["nome"] or "não informada"),
+                ("Interessado", desc["interessado"]), ("Responsável", desc["responsavel"]),
+                ("Fonte", "Diário de Justiça Eletrônico Nacional (DJEN)")]
+    campos = [("Número do processo", desc["titulo"]), ("Tipo de processo", desc["tipo_processo"] or "não informado"),
+              ("Sistema", desc["sistema"]), ("Órgão", desc["orgao"] or "—"), ("Interessado", desc["interessado"]),
+              ("Responsável", desc["responsavel"])]
+    if desc["kind"] == "SEI":
+        campos += [("Forma de acesso", item.get("forma_acesso") or "—"), ("Link de acesso", sei_link_status(item)[0])]
+    if desc["kind"] == "DJe" and (fonte := _dados_datajud(item["number"])):
+        assuntos = ", ".join(a.get("nome", "") for a in fonte.get("assuntos", []) if a.get("nome"))
+        campos += [("Assunto", assuntos or "não informado"), ("Grau", fonte.get("grau") or "não informado"),
+                   ("Ajuizamento", format_date_br(fonte.get("dataAjuizamento")) or "não informado")]
+    return campos
+
+
+def resumo_do_item(desc: dict) -> list[tuple[str, str]]:
+    """Os números da checagem, no extrato."""
+    m = desc["metricas"]
+    novas = novas_na_ultima_consulta(desc)
+    ultima = (f"{m['ultima_data']:%d/%m/%Y} · {m['ultima_descricao'] or 'sem descrição'}" if m["ultima_data"]
+              else "nenhuma registrada")
+    resumo = [("Movimentações registradas", str(m["total"])), ("Nos últimos 30 dias", str(m["ultimos_30"])),
+              ("Última movimentação", ultima), ("Última consulta", _quando(desc["ultima_consulta"]))]
+    if novas is not None:
+        resumo.append(("Novas na última consulta", str(novas)))
+    if m["media_dias_entre"] is not None:
+        resumo.append(("Intervalo médio entre movimentações", f"{m['media_dias_entre']} dia(s)"))
+    return resumo
+
+
+def nome_de_quem_usa() -> str:
+    return (_perfil_logado.get("nome") or st.session_state.firm_profile.get("usuario")
+            or (_usuario_logado or {}).get("email") or "")
+
+
+def gerador_de_extrato(desc: dict) -> Callable[[], bytes]:
+    """O PDF é feito no clique do botão, com a hora do clique. Tudo o mais já vai pronto: o Streamlit chama
+    o gerador fora da execução da tela, onde não dá para ler o estado do app."""
+    dados = {
+        "titulo": f"{desc['tipo_item']} {desc['titulo']}",
+        "escritorio": st.session_state.firm_profile.get("nome") or "",
+        "emitido_por": nome_de_quem_usa(),
+        "campos": campos_do_item(desc),
+        "resumo": resumo_do_item(desc),
+        "fontes": desc["fontes"],
+    }
+    return lambda: extrato_pdf.gerar(**dados, emitido_em=datetime.now())
+
+
+def _registrar_extrato(ref: str) -> None:
+    """Guarda no item quem baixou o extrato e quando (os 20 últimos)."""
+    desc = achar_item(ref)
+    if desc:
+        codigo = extrato_pdf.codigo_conferencia(f"{desc['tipo_item']} {desc['titulo']}", desc["fontes"])
+        extratos = desc["item"].setdefault("extratos", [])
+        extratos.insert(0, {"em": datetime.now(), "por": nome_de_quem_usa(), "codigo": codigo})
+        del extratos[20:]
+
+
+def _aviso_por_email(desc: dict, chave: str) -> None:
+    """Escolhe o e-mail padrão de movimentações, confere o texto e envia o aviso."""
+    item = desc["item"]
+    modelo = escolher_modelo("modelos_movimentacao", item, st.session_state[LISTA_DO_ITEM[desc["kind"]]],
+                             f"aviso_modelo_{chave}")
+    if modelo is None:
+        return
+    processo = desc["titulo"] + (f" ({desc['nome']})" if desc["kind"] == "CNPJ" and desc["nome"] else "")
+    campos = monitorados.campos_aviso({
+        "processo": processo, "orgao": desc["orgao"] or "Diário (DJEN)",
+        "interessado": item.get("interessado") or (desc["nome"] if desc["kind"] != "CNPJ" else ""),
+        "responsavel": item.get("responsavel") or "",
+    }, monitorados.unicas(desc["fontes"]))
+    assunto, corpo_padrao = modelos_email.preencher(modelo, {**_assinatura(), **campos})
+    para = st.text_input("Para", value=st.session_state.firm_profile.get("email") or "", key=f"aviso_para_{chave}",
+                         help="Começa com o seu e-mail. Para mais de um, separe por vírgula.")
+    # A chave muda com o texto pronto, para os campos acompanharem o e-mail escolhido e as movimentações.
+    versao = zlib.crc32(f"{assunto}{corpo_padrao}".encode("utf-8"))
+    assunto = st.text_input("Assunto", value=assunto, key=f"aviso_assunto_{chave}_{versao}")
+    corpo = st.text_area("Mensagem", value=corpo_padrao, height=240, key=f"aviso_corpo_{chave}_{versao}")
+    destinatarios, invalidos = onboarding.ler_emails(para)
+    if invalidos or not destinatarios:
+        st.caption("Informe um e-mail válido para enviar.")
+    elif not email_sender_ready():
+        with st.container(key=f"solicitar_send_options_{chave}"):
+            _botoes_envio_manual(destinatarios, assunto, corpo, chave)
+    elif st.button("Enviar e-mail", key=f"aviso_enviar_{chave}", type="primary"):
+        ok, mensagem = enviar_email(destinatarios, assunto, corpo)
+        if ok:
+            st.success("E-mail enviado.")
+        else:
+            st.error(f"Falha ao enviar: {mensagem}")
+
+
+@dialogo("Informar por e-mail", width="large")
+def show_informar_dialog(ref: str) -> None:
+    ajuda_da_janela(SEI_AJUDA["informar"])
+    desc = achar_item(ref)
+    if desc is None:
+        status("Este item não está mais cadastrado.", "warn")
+        return
+    st.markdown(f'<div class="eyebrow">{html.escape(rotulo_do_item(desc))}</div>', unsafe_allow_html=True)
+    _aviso_por_email(desc, _chave(ref))
+
+
+def _editar_item(desc: dict) -> None:
+    lista = st.session_state[LISTA_DO_ITEM[desc["kind"]]]
+    indice = next((i for i, item in enumerate(lista) if item is desc["item"]), None)
+    if indice is None:
+        return
+    {"DJe": show_edit_process_dialog, "CNPJ": show_edit_cnpj_dialog, "SEI": show_edit_sei_process_dialog,
+     "TCU": show_edit_tcu_process_dialog}[desc["kind"]](indice)
+
+
+def _abrir_item(ref: str) -> None:
+    st.session_state.pc_item = ref
+    st.session_state.pop(f"_documentos_{ref}", None)  # relê os documentos (alguém da equipe pode ter anexado)
+
+
+def _linha_do_item(posicao: int, desc: dict) -> None:
+    """Um card da lista de itens monitorados. O card inteiro abre o item: um botão invisível o cobre (CSS)."""
+    m = desc["metricas"]
+    novas = novas_na_ultima_consulta(desc)
+    responsavel = desc["responsavel"]
+    resp = (f'<span class="item-resp" style="{_cor_responsavel(responsavel)}">Responsável: {html.escape(responsavel)}</span>'
+            if responsavel != "não informado" else '<span class="item-resp">Sem responsável</span>')
+    ultima = (f"{m['ultima_data']:%d/%m/%Y} · {_curto(m['ultima_descricao'], 90)}" if m["ultima_data"]
+              else "Nenhuma movimentação registrada")
+    contagem = f"{m['total']} movimentaç{'ão' if m['total'] == 1 else 'ões'} · {_consultado(desc['ultima_consulta'])}"
+    selo = f'<span class="item-novas">{novas} nova{"s" if novas > 1 else ""}</span>' if novas else ""
+    with st.container(key=f"pc_linha_{posicao}"):
+        st.html(
+            '<div class="item-card">'
+            '<div class="item-card-esq">'
+            f'<div class="item-linha-cabeca">{html.escape(cabecalho_do_item(desc))}</div>'
+            f'<div class="item-linha-titulo">{html.escape(desc["titulo"])}</div>'
+            f'<div class="item-linha-sub item-linha-nome">{html.escape(desc["nome"] or desc["interessado"])}</div>'
+            f'<div class="item-linha-resp">{resp}</div>'
+            '</div>'
+            '<div class="item-card-dir">'
+            '<div class="item-linha-rotulo">Última movimentação</div>'
+            f'<div class="item-linha-mov">{html.escape(ultima)}</div>'
+            f'<div class="item-linha-sub">{html.escape(contagem)}{selo}</div>'
+            '</div>'
+            '<div class="item-card-seta" aria-hidden="true">›</div>'
+            '</div>'
+        )
+        st.button(f"Abrir {desc['tipo_item'].lower()} {desc['titulo']}", key=f"pc_abrir_{_chave(desc['ref'])}",
+                  on_click=_abrir_item, args=(desc["ref"],))
+
+
+def render_lista_de_itens() -> None:
+    itens = itens_monitorados()
+    if not itens:
+        status("Nenhum processo ou CNPJ cadastrado ainda. Abra Cadastro, no menu acima, para começar.", "warn")
+        return
+
+    busca_col, _ = st.columns([3, 2])
+    with busca_col:
+        st.markdown('<div class="eyebrow">Buscar item:</div>', unsafe_allow_html=True)
+        termo = st.text_input("Buscar item", placeholder="Buscar por número, CNPJ, interessado, órgão ou tipo",
+                              key="pc_busca", label_visibility="collapsed").strip().lower()
+    barra = st.container(key="pc_itens_toolbar")
+
+    valores = {
+        "itens": lambda d: d["tipo_item"], "sistemas": lambda d: d["sistema"], "orgaos": lambda d: d["orgao"],
+        "responsaveis": lambda d: d["responsavel"], "ultima": lambda d: d["ultima_consulta"],
+    }
+    campos: list[CampoDeFiltro] = [
+        ("itens", "Item", opcoes_de(itens, valores["itens"]), True),
+        ("sistemas", "Sistema", opcoes_de(itens, valores["sistemas"]), True),
+        ("orgaos", "Órgão", opcoes_de(itens, valores["orgaos"]), True),
+        ("responsaveis", "Responsável", opcoes_de(itens, valores["responsaveis"]), True),
+        ULTIMA_ATUALIZACAO,
+    ]
+    filtrados = monitorados.filtrar(itens, st.session_state.get("pc_itens_filters"), valores)
+    if termo:
+        filtrados = [d for d in filtrados if termo in " ".join(
+            [d["titulo"], d["item"].get("cnpj", ""), d["nome"], d["interessado"], d["orgao"], d["sistema"],
+             d["tipo_processo"] or "", d["item"].get("descricao") or ""]).lower()]
+    # Quem se mexeu por último vem primeiro.
+    filtrados.sort(key=lambda d: d["metricas"]["ultima_data"] or date.min, reverse=True)
+
+    with barra:
+        botao_de_filtro("toolbar_filter_pc_itens", show_filtrar_itens_dialog, "pc_itens_filters", campos)
+
+    if not filtrados:
+        status("Nenhum item encontrado para os filtros selecionados.")
+    limite = st.session_state.get("pc_itens_limite", ITENS_POR_VEZ)
+    for posicao, desc in enumerate(filtrados[:limite]):
+        _linha_do_item(posicao, desc)
+    legenda_de_filtros("pc_itens_filters", campos, len(filtrados), len(itens))
+    if len(filtrados) > limite:
+        st.button(f"Mostrar mais ({len(filtrados) - limite} restantes)", key="pc_mostrar_mais", type="tertiary",
+                  on_click=st.session_state.__setitem__, args=("pc_itens_limite", limite + ITENS_POR_VEZ))
+
+
+def titulo_padrao(desc: dict) -> str:
+    """"Processo 0000…" ou "CNPJ 00.000…, Razão Social"."""
+    if desc["kind"] == "CNPJ":
+        return f"CNPJ {desc['titulo']}" + (f", {desc['nome']}" if desc["nome"] else "")
+    return f"Processo {desc['titulo']}"
+
+
+@functools.lru_cache(maxsize=1)
+def _componente_cabecalho():
+    pasta = Path(__file__).parent / "assets"
+    return st.components.v2.component(
+        "gestorjus_cabecalho_item",
+        html='<div class="cabeca"><div class="titulo"></div><div class="descricao"></div><div class="dica"></div></div>',
+        css=(pasta / "cabecalho_item.css").read_text(encoding="utf-8"),
+        js=(pasta / "cabecalho_item.js").read_text(encoding="utf-8"),
+    )
+
+
+def cabecalho_editavel(desc: dict) -> None:
+    """O título e a descrição do item: aparecem sendo escritos quando o item abre e se editam com um clique
+    (assets/cabecalho_item.js). O que a pessoa escreve fica no próprio item."""
+    item, padrao = desc["item"], titulo_padrao(desc)
+    editada = item.get("descricao_editada") or {}
+    dica = (f"Descrição editada em {_quando(editada['em'])}" + (f" por {editada['por']}" if editada.get("por") else "")
+            if editada.get("em") else "Clique no título ou na descrição para editar.")
+    resultado = _componente_cabecalho()(
+        data={
+            "ref": desc["ref"],
+            "titulo": item.get("titulo_pagina") or padrao,
+            "descricao": item.get("descricao") or "",
+            "vazio_titulo": padrao,
+            "vazio_descricao": "Clique para descrever este " + ("CNPJ" if desc["kind"] == "CNPJ" else "processo")
+                               + ": do que se trata, o que está em jogo, os próximos passos.",
+            "dica": dica,
+        },
+        key=f"cabecalho_{_chave(desc['ref'])}",
+        on_salvo_change=lambda: None,
+    )
+    salvo = getattr(resultado, "salvo", None)
+    if not salvo:
+        return
+    texto = (salvo.get("texto") or "").strip()
+    if salvo.get("campo") == "titulo":
+        item["titulo_pagina"] = "" if texto == padrao else texto  # vazio volta ao título de sempre
+    elif salvo.get("campo") == "descricao":
+        item["descricao"] = texto
+        item["descricao_editada"] = {"em": datetime.now(), "por": nome_de_quem_usa()}
+    st.rerun()
+
+
+def _metricas_do_item(desc: dict) -> None:
+    m = desc["metricas"]
+    novas = novas_na_ultima_consulta(desc)
+    consulta = desc["ultima_consulta"]
+    if consulta and novas is not None:
+        dica_consulta = f"às {consulta:%H:%M} · " + (f"{novas} nova{'s' if novas > 1 else ''}" if novas else "nada novo")
+    else:
+        dica_consulta = f"às {consulta:%H:%M}" if consulta else "nunca consultado"
+    cartoes = (
+        ("MOVIMENTAÇÕES REGISTRADAS", str(m["total"]),
+         " · ".join(f"{fonte}: {len(linhas)}" for fonte, linhas in desc["fontes"].items())),
+        ("NOS ÚLTIMOS 30 DIAS", str(m["ultimos_30"]), "movimentações"),
+        ("ÚLTIMA MOVIMENTAÇÃO", f"{m['ultima_data']:%d/%m/%Y}" if m["ultima_data"] else "—",
+         _curto(m["ultima_descricao"], 60) if m["ultima_data"] else "nenhuma registrada"),
+        ("ÚLTIMA CONSULTA", f"{consulta:%d/%m/%Y}" if consulta else "—", dica_consulta),
+    )
+    with st.container(key="item_metricas"):
+        for coluna, (rotulo, valor, dica) in zip(st.columns(4), cartoes):
+            with coluna:
+                card(rotulo, html.escape(valor), html.escape(dica), green=rotulo == "ÚLTIMA CONSULTA" and bool(novas))
+    ritmo = []
+    if m["media_dias_entre"] is not None:
+        ritmo.append(f"Em média, {m['media_dias_entre']} dia(s) entre uma movimentação e outra")
+    if m["dias_sem_movimentacao"] is not None:
+        ritmo.append(f"{m['dias_sem_movimentacao']} dia(s) desde a última movimentação")
+    if ritmo:
+        st.caption(". ".join(ritmo) + ".")
+
+
+@dialogo("Dados e estatísticas", width="large")
+def show_dados_item_dialog(ref: str) -> None:
+    desc = achar_item(ref)
+    if desc is None:
+        status("Este item não está mais cadastrado.", "warn")
+        return
+    st.markdown(f'<div class="eyebrow">{html.escape(rotulo_do_item(desc))}</div>', unsafe_allow_html=True)
+    _metricas_do_item(desc)
+    rotulo = "Dados do CNPJ" if desc["kind"] == "CNPJ" else "Dados do processo"
+    st.markdown(f'<div class="eyebrow item-secao">{rotulo}</div>', unsafe_allow_html=True)
+    st.html('<dl class="item-dados">' + "".join(
+        f"<div><dt>{html.escape(nome)}</dt><dd>{html.escape(str(valor))}</dd></div>" for nome, valor in campos_do_item(desc)
+    ) + "</dl>")
+    if extratos := desc["item"].get("extratos"):
+        ultimo = extratos[0]
+        st.caption(f"Último extrato baixado em {_quando(ultimo['em'])}"
+                   + (f" por {ultimo['por']}" if ultimo.get("por") else "") + f" · código {ultimo['codigo']}")
+
+
+# --------------------------------------------------------------------------- fontes do item
+
+def _documentos_do_removido(kind: str, item: dict) -> None:
+    """Quando o item sai do cadastro, as fontes dele saem junto (só tem fonte quem já tem id)."""
+    if not item.get("id"):
+        return
+    ref = f"{kind}:{item['id']}"
+    if st.session_state.get("pc_item") == ref:
+        st.session_state.pop("pc_item", None)
+    try:
+        documentos.excluir_do_item(_perfil_logado["escritorio_id"], ref)
+    except Exception:
+        logger.exception("Falha ao excluir as fontes de %s", ref)
+    st.session_state.pop(f"_documentos_{ref}", None)
+
+
+def _documentos_em_cache(ref: str) -> Optional[list[dict]]:
+    """As fontes do item, lidas do banco uma vez por abertura do item. None se o banco não respondeu."""
+    chave = f"_documentos_{ref}"
+    if chave not in st.session_state:
+        try:
+            st.session_state[chave] = documentos.listar(_perfil_logado["escritorio_id"], ref)
+        except Exception:
+            logger.exception("Falha ao listar as fontes de %s", ref)
+            return None
+    return st.session_state[chave]
+
+
+def _guardar_arquivos(ref: str, arquivos: list, categoria: str, observacao: str) -> tuple[int, list[str]]:
+    guardados, avisos = 0, []
+    for arquivo in arquivos:
+        conteudo = arquivo.getvalue()
+        if erro := documentos.validar(arquivo.name, len(conteudo), conteudo):
+            avisos.append(erro)
+            continue
+        try:
+            novo = documentos.guardar(
+                _perfil_logado["escritorio_id"], ref, nome=arquivo.name, tipo_mime=arquivo.type or "",
+                conteudo=conteudo, categoria=categoria, observacao=observacao, usuario_id=_perfil_logado["id"],
+            )
+        except Exception:
+            logger.exception("Falha ao guardar a fonte %s de %s", arquivo.name, ref)
+            avisos.append(f"{arquivo.name}: não foi possível guardar agora. Tente de novo em instantes.")
+            continue
+        if novo:
+            guardados += 1
+        else:
+            avisos.append(f"{arquivo.name}: este arquivo já está nas fontes deste item.")
+    return guardados, avisos
+
+
+def _plural_fontes(n: int) -> str:
+    return f"{n} fonte{'s' if n > 1 else ''} adicionada{'s' if n > 1 else ''}."
+
+
+@dialogo("Adicionar fonte", width="large")
+def show_adicionar_fonte_dialog(ref: str) -> None:
+    """Uma fonte nova para o item: PDFs de peças, decisões, contratos."""
+    desc = achar_item(ref)
+    if desc is None:
+        status("Este item não está mais cadastrado.", "warn")
+        return
+    st.markdown(f'<div class="eyebrow">{html.escape(rotulo_do_item(desc))}</div>', unsafe_allow_html=True)
+    with st.form("fonte_arquivos", border=False):
+        arquivos = st.file_uploader(
+            "Arquivos PDF", accept_multiple_files=True, type=list(documentos.EXTENSOES), key="fonte_arquivos_lista",
+            help=f"Só PDF, até {documentos.tamanho_legivel(documentos.TAMANHO_MAXIMO)} por arquivo.",
+        )
+        tipo_col, obs_col = st.columns([1, 2])
+        categoria = tipo_col.selectbox("Tipo", documentos.CATEGORIAS, key="fonte_arquivos_tipo")
+        observacao = obs_col.text_input("Observação (opcional)", key="fonte_arquivos_obs",
+                                        placeholder="Ex.: petição inicial protocolada em 02/12")
+        enviar = st.form_submit_button("Adicionar", type="primary", use_container_width=True)
+    if not enviar:
+        return
+    if not arquivos:
+        st.warning("Escolha ao menos um PDF.")
+        return
+    guardados, avisos = _guardar_arquivos(ref, arquivos, categoria, observacao.strip())
+    st.session_state.pop(f"_documentos_{ref}", None)
+    for aviso in avisos:
+        st.warning(aviso)
+    if guardados:
+        st.toast(_plural_fontes(guardados), icon=":material/check_circle:")
+        if not avisos:
+            st.rerun()
+
+
+def _meta_da_fonte(doc: dict, completa: bool = False) -> str:
+    partes = [doc["categoria"]]
+    if doc.get("origem") != "texto":
+        partes.append(documentos.tamanho_legivel(doc["tamanho"]))
+    if doc.get("palavras"):
+        partes.append(f"{doc['palavras']:,} palavras".replace(",", "."))
+    if completa:
+        partes.append(f"adicionada em {_quando(doc['enviado_em'])}"
+                      + (f" por {doc['enviado_por_nome']}" if doc.get("enviado_por_nome") else ""))
+    return " · ".join(partes)
+
+
+@dialogo("Fonte", width="large")
+def show_fonte_dialog(ref: str, doc_id: str) -> None:
+    """Uma fonte aberta: os dados dela, o PDF na tela e as ações de baixar e excluir."""
+    doc = next((d for d in _documentos_em_cache(ref) or [] if d["id"] == doc_id), None)
+    if doc is None:
+        status("Esta fonte não está mais guardada.", "warn")
+        return
+    escritorio_id = _perfil_logado["escritorio_id"]
+    st.markdown(f'<div class="fonte-titulo">{html.escape(doc["nome"])}</div>'
+                f'<div class="fonte-meta">{html.escape(_meta_da_fonte(doc, completa=True))}</div>'
+                + (f'<div class="fonte-obs">{html.escape(doc["observacao"])}</div>' if doc["observacao"] else ""),
+                unsafe_allow_html=True)
+    try:
+        arquivo = documentos.conteudo(escritorio_id, doc_id)
+    except Exception:
+        logger.exception("Falha ao abrir a fonte %s", doc_id)
+        arquivo = None
+    if arquivo is None:
+        status("Esta fonte não pôde ser aberta agora. Tente de novo em instantes.", "warn")
+    elif documentos.e_pdf(doc):
+        st.pdf(arquivo, height=620, key="fonte_pdf")
+    else:
+        st.caption("Esta fonte não é um PDF, então não dá para mostrá-la aqui. Ela pode ser baixada.")
+    baixar_col, excluir_col = st.columns(2)
+    with baixar_col:
+        st.download_button(
+            "Baixar", key="fonte_baixar", icon=":material/download:", use_container_width=True,
+            file_name=doc["nome"] if doc.get("origem") != "texto" else f"{doc['nome']}.txt",
+            mime=doc["tipo_mime"] or None, on_click="ignore", disabled=arquivo is None,
+            data=arquivo or b"",
+        )
+    with excluir_col, st.popover("Excluir", icon=":material/delete:", use_container_width=True):
+        st.caption("Excluir esta fonte? Não dá para desfazer.")
+        if st.button("Excluir fonte", key="fonte_excluir", type="primary", use_container_width=True):
+            try:
+                documentos.excluir(escritorio_id, doc_id)
+            except Exception:
+                logger.exception("Falha ao excluir a fonte %s", doc_id)
+                st.error("Não foi possível excluir agora. Tente de novo em instantes.")
+            else:
+                st.session_state.pop(f"_documentos_{ref}", None)
+                st.toast("Fonte excluída.", icon=":material/delete:")
+                st.rerun()
+
+
+def _acoes_do_item(desc: dict) -> None:
+    """Os ícones das ações do item, acima da caixa de fontes: editar, extrato, e-mail e dados."""
+    ref, m = desc["ref"], desc["metricas"]
+    numero = re.sub(r"[^0-9A-Za-z]+", "-", desc["titulo"]).strip("-")
+    with st.container(key="toolbar_item_acoes", horizontal=True, horizontal_alignment="right", gap="small"):
+        if st.button(":material/edit:", key="pc_editar", help="Editar dados"):
+            _editar_item(desc)
+        st.download_button(":material/download:", data=gerador_de_extrato(desc), help="Baixar extrato (PDF)",
+                           file_name=f"extrato_{numero}_{date.today():%Y-%m-%d}.pdf", mime="application/pdf",
+                           key="pc_extrato", on_click=_registrar_extrato, args=(ref,))
+        if st.button(":material/mail:", key="pc_informar", disabled=not m["total"],
+                     help="Informar por e-mail" if m["total"] else "Sem movimentações para informar ainda."):
+            show_informar_dialog(ref)
+        if st.button(":material/insights:", key="pc_dados", help="Dados e estatísticas"):
+            show_dados_item_dialog(ref)
+
+
+@dialogo("Excluir fontes")
+def show_excluir_fontes_dialog(ref: str, ids: tuple[str, ...]) -> None:
+    """Confirma a exclusão das fontes marcadas na caixa, mostrando quais são."""
+    nomes = [doc["nome"] for doc in _documentos_em_cache(ref) or [] if doc["id"] in ids]
+    if not nomes:
+        status("Estas fontes não estão mais guardadas.", "warn")
+        return
+    n = len(nomes)
+    st.markdown(f"Excluir {'esta fonte' if n == 1 else f'estas {n} fontes'}? Não dá para desfazer.")
+    st.html('<ul class="fontes-a-excluir">' + "".join(f"<li>{html.escape(nome)}</li>" for nome in nomes) + "</ul>")
+    excluir_col, cancelar_col = st.columns(2)
+    if excluir_col.button("Excluir", key="fontes_excluir_marcadas", type="primary", icon=":material/delete:",
+                          use_container_width=True):
+        _excluir_fontes_marcadas(ref, list(ids))
+    if cancelar_col.button("Cancelar", key="fontes_excluir_cancelar", use_container_width=True):
+        st.rerun()
+
+
+def _excluir_fontes_marcadas(ref: str, ids: list[str]) -> None:
+    try:
+        saiu = documentos.excluir_varios(_perfil_logado["escritorio_id"], ids)
+    except Exception:
+        logger.exception("Falha ao excluir as fontes de %s", ref)
+        st.error("Não foi possível excluir agora. Tente de novo em instantes.")
+        return
+    st.session_state.pop(f"_documentos_{ref}", None)
+    for documento_id in ids:
+        st.session_state.pop(f"fonte_sel_{documento_id}", None)
+    st.toast(f"{saiu} fonte{'s' if saiu != 1 else ''} excluída{'s' if saiu != 1 else ''}.", icon=":material/delete:")
+    st.rerun()
+
+
+def _fontes_do_item(desc: dict) -> None:
+    """A caixa à direita do título: as fontes do item, cada uma com a caixa de marcar (as marcadas são as
+    que a lixeira exclui), e o clipe para adicionar mais."""
+    ref = desc["ref"]
+    alvo = "deste CNPJ" if desc["kind"] == "CNPJ" else "deste processo"
+    with st.container(key="item_fontes"):
+        lista = _documentos_em_cache(ref)
+        marcadas = [doc["id"] for doc in lista or [] if st.session_state.get(f"fonte_sel_{doc['id']}")]
+        with st.container(key="toolbar_fontes_cabeca", horizontal=True, vertical_alignment="center", gap="small"):
+            total = f' <span class="fonte-conta">{len(lista)}</span>' if lista else ""
+            st.markdown(f'<div class="fontes-titulo">Fontes{total}</div>', unsafe_allow_html=True)
+            st.space("stretch")
+            if lista:
+                n = len(marcadas)
+                if st.button(":material/delete:", key="pc_excluir_fontes", disabled=not n,
+                             help=(f"Excluir {n} fonte{'s' if n != 1 else ''} marcada{'s' if n != 1 else ''}"
+                                   if n else "Marque as fontes que quer excluir")):
+                    show_excluir_fontes_dialog(ref, tuple(marcadas))
+            if st.button(":material/attach_file:", key="pc_anexar", help="Adicionar fonte"):
+                show_adicionar_fonte_dialog(ref)
+        if lista is None:
+            status("As fontes não puderam ser carregadas agora. Tente de novo em instantes.", "warn")
+            return
+        if not lista:
+            st.html(f'<div class="fontes-vazio">Os PDFs de peças, decisões e contratos {alvo} ficam aqui, '
+                    "guardados com ele para toda a equipe.</div>")
+            if st.button("Adicionar fonte", key="pc_anexar_vazio", icon=":material/attach_file:",
+                         use_container_width=True):
+                show_adicionar_fonte_dialog(ref)
+            return
+        for doc in lista:
+            with st.container(key=f"fonte_linha_{doc['id']}", horizontal=True, wrap=False, gap="small"):
+                st.checkbox(f"Marcar {doc['nome']}", key=f"fonte_sel_{doc['id']}", label_visibility="collapsed")
+                with st.container(key=f"fonte_corpo_{doc['id']}"):
+                    if st.button(doc["nome"], key=f"fonte_abrir_{doc['id']}", icon=documentos.icone(doc),
+                                 type="tertiary", use_container_width=True, help="Abrir a fonte"):
+                        show_fonte_dialog(ref, doc["id"])
+                    st.markdown(f'<div class="fonte-meta">{html.escape(_meta_da_fonte(doc))}</div>',
+                                unsafe_allow_html=True)
+
+
+def _movimentacoes_do_item(desc: dict) -> None:
+    """O título "Movimentações" com o botão que abre a tabela, e uma linha com a última."""
+    m = desc["metricas"]
+    with st.container(key="item_mov_titulo", horizontal=True, vertical_alignment="center", gap="small"):
+        st.markdown('<div class="item-mov-titulo">Movimentações</div>', unsafe_allow_html=True)
+        if st.button("Abrir tabela", key="pc_atualizar", icon=":material/table_rows:",
+                     help="A tabela das movimentações recentes, com a consulta para atualizar"):
+            abrir_movimentacoes_item(desc["kind"], desc["item"])
+    if m["ultima_data"]:
+        resumo = (f"{m['total']} registrada{'s' if m['total'] != 1 else ''} · última em {m['ultima_data']:%d/%m/%Y}: "
+                  f"{_curto(m['ultima_descricao'], 110)} · {_consultado(desc['ultima_consulta'])}")
+    else:
+        resumo = f"Nenhuma movimentação registrada ainda · {_consultado(desc['ultima_consulta'])}"
+    novas = novas_na_ultima_consulta(desc)
+    selo = f'<span class="item-novas">{novas} nova{"s" if novas > 1 else ""}</span>' if novas else ""
+    st.markdown(f'<div class="item-mov-resumo">{html.escape(resumo)}{selo}</div>', unsafe_allow_html=True)
+
+
+def render_item(desc: dict) -> None:
+    """A página de um item monitorado: título e descrição editáveis e as movimentações à esquerda; à direita,
+    a caixa de fontes. Os ícones das ações do item ficam acima da caixa, na linha do botão de voltar."""
+    voltar_col, acoes_col = st.columns([5, 3], gap="large", vertical_alignment="center")
+    with voltar_col:
+        st.button(":material/arrow_back: Itens monitorados", key="pc_voltar", type="tertiary",
+                  on_click=st.session_state.pop, args=("pc_item", None))
+    with acoes_col:
+        _acoes_do_item(desc)
+    cabeca_col, fontes_col = st.columns([5, 3], gap="large")
+    with cabeca_col:
+        st.markdown(f'<div class="eyebrow">{html.escape(cabecalho_do_item(desc))}</div>', unsafe_allow_html=True)
+        cabecalho_editavel(desc)
+        _movimentacoes_do_item(desc)
+    with fontes_col:
+        _fontes_do_item(desc)
+
+
+def render_processos_e_cnpj() -> None:
+    st.markdown(
+        '<div class="hero"><div>'
+        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
+        f'<h1>{PROCESSOS_CNPJ}</h1>'
+        '<div class="lede">Cadastre o que o escritório acompanha e entre em cada item para ver os detalhes, as '
+        'métricas, as notas e o extrato das movimentações.</div>'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+    if "pc_secao" not in st.session_state:
+        tem_itens = any(st.session_state.get(lista) for lista in LISTA_DO_ITEM.values())
+        st.session_state.pc_secao = "Itens monitorados" if tem_itens else "Cadastro"
+    secao = menu_de_secoes("pc_secao", PC_SECOES)
+    if secao == "Cadastro":
+        render_cadastro()
+        return
+    desc = achar_item(st.session_state.get("pc_item"))
+    if desc is None:
+        st.session_state.pop("pc_item", None)
+        render_lista_de_itens()
+    else:
+        render_item(desc)
+
+
+def render_cadastro() -> None:
+    """A parte Cadastro de Processos e CNPJ: escolhe o sistema e mostra as tabelas para cadastrar, editar
+    e excluir."""
+    CADASTRO_SISTEMAS = [s for s in ["DJe", "SEI", "TCU"] if conector_ativo(s)]
+
+    def _on_cadastro_sistema_change() -> None:
+        st.session_state.cadastro_sistema = st.session_state.cadastro_sistema_select
+
+    st.markdown('<div class="eyebrow">Selecionar sistema:</div>', unsafe_allow_html=True)
+    st.session_state.setdefault("cadastro_sistema", None)
+    current_cadastro_sistema = st.session_state.cadastro_sistema if st.session_state.cadastro_sistema in CADASTRO_SISTEMAS else None
+    st.selectbox(
+        "Selecionar sistema",
+        CADASTRO_SISTEMAS,
+        index=CADASTRO_SISTEMAS.index(current_cadastro_sistema) if current_cadastro_sistema else None,
+        placeholder="Selecione o sistema",
+        key="cadastro_sistema_select",
+        on_change=_on_cadastro_sistema_change,
+        label_visibility="collapsed",
+    )
+    cadastro_sistema = current_cadastro_sistema
+
+    if cadastro_sistema == "DJe":
+        cad_tab_cnpj, cad_tab_cnj = st.tabs(["CNPJ", "Processos"])
+
+        with cad_tab_cnj:
+            processo_toolbar = st.container(key="processo_toolbar")
+            processo_selected_rows: list[int] = []
+
+            processo_valores = {"orgaos": lambda p: resolve_orgao_label(p["number"]), "responsaveis": responsavel_de}
+            processo_campos = [
+                ("orgaos", "Órgão", opcoes_de(st.session_state.processes, processo_valores["orgaos"]), True),
+                ("responsaveis", "Responsável", opcoes_de(st.session_state.processes, responsavel_de), True),
+            ]
+            filtered_processes = monitorados.filtrar(
+                st.session_state.processes, st.session_state.get("processo_filters"), processo_valores)
+
+            if not st.session_state.processes:
+                status("Nenhum processo cadastrado ainda.")
+            elif not filtered_processes:
+                status("Nenhum processo encontrado para os filtros selecionados.")
+            else:
+                processo_table_rows = [
+                    {
+                        "Número do processo": p["number"],
+                        "Órgão": resolve_orgao_label(p["number"]),
+                        "Interessado": p["label"],
+                        "Responsável": p.get("responsavel") or "não informado",
+                    }
+                    for p in filtered_processes
+                ]
+                processo_selection = st.dataframe(
+                    estilizar_responsavel(pd.DataFrame(processo_table_rows)),
+                    use_container_width=True,
+                    hide_index=True,
+                    on_select="rerun",
+                    selection_mode="single-row",
+                    key="processo_table",
+                )
+                st.caption("Selecione uma linha para editar ou excluir.")
+                processo_selected_rows = (
+                    processo_selection.get("selection", {}).get("rows", []) if processo_selection else []
+                )
+            legenda_de_filtros("processo_filters", processo_campos, len(filtered_processes),
+                               len(st.session_state.processes))
+
+            with processo_toolbar:
+                botao_de_filtro("toolbar_filter_processo", show_filtrar_processos_dialog, "processo_filters",
+                                processo_campos)
+                if st.button(":material/add:", key="toolbar_add_processo", help="Cadastrar processo"):
+                    show_add_process_dialog()
+                if st.button(
+                    ":material/edit:", key="toolbar_edit_processo", help="Editar processo",
+                    disabled=not processo_selected_rows,
+                ):
+                    p = filtered_processes[processo_selected_rows[0]]
+                    orig_index_by_number = {item["number"]: i for i, item in enumerate(st.session_state.processes)}
+                    show_edit_process_dialog(orig_index_by_number[p["number"]])
+                _sel = filtered_processes[processo_selected_rows[0]] if processo_selected_rows else None
+                _botao_excluir("toolbar_delete_processo", _sel,
+                               f"{_sel['label']} · {_sel['number']}" if _sel else "", "processes", "Processo excluído.")
+
+        with cad_tab_cnpj:
+
+            cnpj_toolbar = st.container(key="cnpj_toolbar")
+            cnpj_selected_rows: list[int] = []
+            cnpj_campos = [("responsaveis", "Responsável", opcoes_de(st.session_state.monitored_cnpjs, responsavel_de), True)]
+            filtered_cnpjs = monitorados.filtrar(
+                st.session_state.monitored_cnpjs, st.session_state.get("cnpj_filters"), {"responsaveis": responsavel_de})
+
+            if not st.session_state.monitored_cnpjs:
+                status("Nenhum CNPJ cadastrado.", "warn")
+            elif not filtered_cnpjs:
+                status("Nenhum CNPJ encontrado para os filtros selecionados.")
+            else:
+                cnpj_table_rows = [
+                    {
+                        "CNPJ": format_cnpj_br(item["cnpj"]),
+                        "Razão Social": item["label"],
+                        "Interessado": item.get("interessado") or "não informado",
+                        "Responsável": item.get("responsavel") or "não informado",
+                    }
+                    for item in filtered_cnpjs
+                ]
+                cnpj_selection = st.dataframe(
+                    estilizar_responsavel(pd.DataFrame(cnpj_table_rows)),
+                    use_container_width=True,
+                    hide_index=True,
+                    on_select="rerun",
+                    selection_mode="single-row",
+                    key="cnpj_table",
+                )
+                st.caption("Selecione uma linha para editar ou excluir.")
+                cnpj_selected_rows = cnpj_selection.get("selection", {}).get("rows", []) if cnpj_selection else []
+            legenda_de_filtros("cnpj_filters", cnpj_campos, len(filtered_cnpjs), len(st.session_state.monitored_cnpjs))
+
+            with cnpj_toolbar:
+                botao_de_filtro("toolbar_filter_cnpj", show_filtrar_cnpjs_dialog, "cnpj_filters", cnpj_campos)
+                if st.button(":material/add:", key="toolbar_add_cnpj", help="Cadastrar CNPJ"):
+                    show_add_cnpj_dialog()
+                if st.button(
+                    ":material/edit:", key="toolbar_edit_cnpj", help="Editar CNPJ", disabled=not cnpj_selected_rows,
+                ):
+                    item = filtered_cnpjs[cnpj_selected_rows[0]]
+                    orig_index_by_cnpj = {c["cnpj"]: i for i, c in enumerate(st.session_state.monitored_cnpjs)}
+                    show_edit_cnpj_dialog(orig_index_by_cnpj[item["cnpj"]])
+                _sel = filtered_cnpjs[cnpj_selected_rows[0]] if cnpj_selected_rows else None
+                _botao_excluir("toolbar_delete_cnpj", _sel,
+                               f"{_sel['label']} · {format_cnpj_br(_sel['cnpj'])}" if _sel else "",
+                               "monitored_cnpjs", "CNPJ excluído.")
+
+    elif cadastro_sistema == "SEI":
+        SEI_CAD_TODOS = "Todos os processos"
+        sei_cad_tab_labels = [SEI_CAD_TODOS] + st.session_state.sei_orgaos + ["+"]
+        sei_cad_org_tabs = st.tabs(sei_cad_tab_labels)
+
+        with sei_cad_org_tabs[0]:
+            sei_toolbar_todos = st.container(key="sei_toolbar_todos")
+            sei_selected_rows_todos: list[int] = []
+
+            sei_todos = st.session_state.sei_processes
+            sei_campos_todos = [
+                ("orgaos", "Órgão", opcoes_de(sei_todos, lambda p: p["org"]), True),
+                ("formas_acesso", "Forma de acesso", SEI_FORMAS_ACESSO, True),
+                ("responsaveis", "Responsável", opcoes_de(sei_todos, responsavel_de), True),
+            ]
+            filtered_processes_todos = monitorados.filtrar(sei_todos, st.session_state.get("sei_filters_todos"), {
+                "orgaos": lambda p: p["org"], "formas_acesso": lambda p: p.get("forma_acesso"),
+                "responsaveis": responsavel_de,
+            })
+
+            if not filtered_processes_todos:
+                status("Nenhum processo encontrado.")
+            else:
+                sei_table_rows_todos = [
+                    {
+                        "Número do processo": proc["number"],
+                        "Órgão": proc["org"],
+                        "Interessado": proc.get("interessado") or "não informado",
+                        "Responsável": proc.get("responsavel") or "não informado",
+                        "Forma de acesso": proc.get("forma_acesso") or "—",
+                        "Link de acesso": sei_consultar_link(proc),
+                        "Status do link": sei_link_status(proc)[0],
+                    }
+                    for proc in filtered_processes_todos
+                ]
+                sei_selection_todos = st.dataframe(
+                    estilizar_responsavel(pd.DataFrame(sei_table_rows_todos)),
+                    use_container_width=True,
+                    hide_index=True,
+                    on_select="rerun",
+                    selection_mode="single-row",
+                    key="sei_table_todos",
+                    column_config={
+                        "Link de acesso": st.column_config.LinkColumn("Link de acesso", display_text="Abrir ↗", width="small"),
+                    },
+                )
+                st.caption("Selecione uma linha para editar ou excluir.")
+                sei_selected_rows_todos = sei_selection_todos.get("selection", {}).get("rows", []) if sei_selection_todos else []
+            legenda_de_filtros("sei_filters_todos", sei_campos_todos, len(filtered_processes_todos), len(sei_todos))
+
+            with sei_toolbar_todos:
+                botao_de_filtro("toolbar_filter_sei_todos_cad", show_filtrar_processos_dialog, "sei_filters_todos",
+                                sei_campos_todos)
+                if st.button(":material/add:", key="toolbar_add_sei_todos_cad", help="Cadastrar processo administrativo"):
+                    show_add_sei_process_dialog()
+                if st.button(
+                    ":material/edit:", key="toolbar_edit_sei_todos_cad", help="Editar processo",
+                    disabled=not sei_selected_rows_todos,
+                ):
+                    proc = filtered_processes_todos[sei_selected_rows_todos[0]]
+                    orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.sei_processes)}
+                    show_edit_sei_process_dialog(orig_index_by_id[id(proc)])
+                _sel = filtered_processes_todos[sei_selected_rows_todos[0]] if sei_selected_rows_todos else None
+                _botao_excluir("toolbar_delete_sei_todos_cad", _sel,
+                               f"{_sel['org']} · {_sel['number']}" if _sel else "", "sei_processes", "Processo excluído.")
+
+        for sei_org_tab, sei_org_name in zip(sei_cad_org_tabs[1:-1], st.session_state.sei_orgaos):
+            with sei_org_tab:
+                org_processes = [p for p in st.session_state.sei_processes if p["org"] == sei_org_name]
+                sei_estado = f"sei_filters_{sei_org_name}"
+
+                sei_toolbar = st.container(key=f"sei_toolbar_{sei_org_name}")
+                sei_selected_rows: list[int] = []
+
+                sei_campos = [
+                    ("formas_acesso", "Forma de acesso", SEI_FORMAS_ACESSO, True),
+                    ("responsaveis", "Responsável", opcoes_de(org_processes, responsavel_de), True),
+                ]
+                filtered_processes = monitorados.filtrar(org_processes, st.session_state.get(sei_estado), {
+                    "formas_acesso": lambda p: p.get("forma_acesso"), "responsaveis": responsavel_de})
+
+                if not filtered_processes:
+                    status(f"Nenhum processo encontrado para {sei_org_name}.")
+                else:
+                    sei_table_rows = [
+                        {
+                            "Número do processo": proc["number"],
+                            "Interessado": proc.get("interessado") or "não informado",
+                            "Responsável": proc.get("responsavel") or "não informado",
+                            "Forma de acesso": proc.get("forma_acesso") or "—",
+                            "Link de acesso": sei_consultar_link(proc),
+                            "Status do link": sei_link_status(proc)[0],
+                        }
+                        for proc in filtered_processes
+                    ]
+                    sei_selection = st.dataframe(
+                        estilizar_responsavel(pd.DataFrame(sei_table_rows)),
+                        use_container_width=True,
+                        hide_index=True,
+                        on_select="rerun",
+                        selection_mode="single-row",
+                        key=f"sei_table_{sei_org_name}",
+                        column_config={
+                            "Link de acesso": st.column_config.LinkColumn("Link de acesso", display_text="Abrir ↗", width="small"),
+                        },
+                    )
+                    st.caption("Selecione uma linha para editar ou excluir.")
+                    sei_selected_rows = sei_selection.get("selection", {}).get("rows", []) if sei_selection else []
+
+                legenda_de_filtros(sei_estado, sei_campos, len(filtered_processes), len(org_processes))
+                with sei_toolbar:
+                    botao_de_filtro(f"toolbar_filter_sei_{sei_org_name}", show_filtrar_processos_dialog, sei_estado,
+                                    sei_campos)
+                    if st.button(":material/add:", key=f"toolbar_add_sei_{sei_org_name}", help="Cadastrar processo administrativo"):
+                        show_add_sei_process_dialog(sei_org_name)
+                    if st.button(
+                        ":material/edit:", key=f"toolbar_edit_sei_{sei_org_name}", help="Editar processo",
+                        disabled=not sei_selected_rows,
+                    ):
+                        proc = filtered_processes[sei_selected_rows[0]]
+                        orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.sei_processes)}
+                        show_edit_sei_process_dialog(orig_index_by_id[id(proc)])
+                    _sel = filtered_processes[sei_selected_rows[0]] if sei_selected_rows else None
+                    _botao_excluir(f"toolbar_delete_sei_{sei_org_name}", _sel,
+                                   f"{_sel['org']} · {_sel['number']}" if _sel else "", "sei_processes",
+                                   "Processo excluído.")
+
+        with sei_cad_org_tabs[-1]:
+            st.markdown('<div class="eyebrow">Adicionar novo órgão</div>', unsafe_allow_html=True)
+            if st.button("Adicionar órgão", key="open_add_sei_orgao_dialog"):
+                show_add_sei_orgao_dialog()
+
+    elif cadastro_sistema == "TCU":
+        tcu_toolbar = st.container(key="tcu_toolbar")
+        tcu_selected_rows: list[int] = []
+
+        st.link_button(
+            "Acessar Push do TCU ↗",
+            TCU_PUSH_CADASTRO_URL,
+            help=(
+                "Abre o site do TCU para cadastrar o acompanhamento processual (Push) — feito uma vez por "
+                "processo, com login gov.br, apontando para o e-mail conectado em Links e E-mails."
+            ),
+        )
+
+        tcu_todos = st.session_state.tcu_processes
+        tcu_campos = [
+            ("tipos", "Tipo", opcoes_de(tcu_todos, lambda p: p.get("tipo")), True),
+            ("responsaveis", "Responsável", opcoes_de(tcu_todos, responsavel_de), True),
+        ]
+        filtered_tcu_processes = monitorados.filtrar(tcu_todos, st.session_state.get("tcu_filters"), {
+            "tipos": lambda p: p.get("tipo"), "responsaveis": responsavel_de})
+
+        if not tcu_todos:
+            status("Nenhum processo TCU cadastrado ainda.")
+        elif not filtered_tcu_processes:
+            status("Nenhum processo encontrado para os filtros selecionados.")
+        else:
+            tcu_table_rows = [
+                {
+                    "Número do processo": p["number"],
+                    "Interessado": p.get("interessado") or "não informado",
+                    "Responsável": p.get("responsavel") or "não informado",
+                    "Tipo": p.get("tipo") or "—",
+                }
+                for p in filtered_tcu_processes
+            ]
+            tcu_selection = st.dataframe(
+                estilizar_responsavel(pd.DataFrame(tcu_table_rows)),
+                use_container_width=True,
+                hide_index=True,
+                on_select="rerun",
+                selection_mode="single-row",
+                key="tcu_table",
+            )
+            st.caption("Selecione uma linha para editar ou excluir.")
+            tcu_selected_rows = tcu_selection.get("selection", {}).get("rows", []) if tcu_selection else []
+
+        legenda_de_filtros("tcu_filters", tcu_campos, len(filtered_tcu_processes), len(tcu_todos))
+        with tcu_toolbar:
+            botao_de_filtro("toolbar_filter_tcu", show_filtrar_processos_dialog, "tcu_filters", tcu_campos)
+            if st.button(":material/add:", key="toolbar_add_tcu", help="Cadastrar processo TCU"):
+                show_add_tcu_process_dialog()
+            if st.button(
+                ":material/edit:", key="toolbar_edit_tcu", help="Editar processo", disabled=not tcu_selected_rows,
+            ):
+                proc = filtered_tcu_processes[tcu_selected_rows[0]]
+                orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.tcu_processes)}
+                show_edit_tcu_process_dialog(orig_index_by_id[id(proc)])
+            _sel = filtered_tcu_processes[tcu_selected_rows[0]] if tcu_selected_rows else None
+            _botao_excluir("toolbar_delete_tcu", _sel, f"Processo {_sel['number']}" if _sel else "",
+                           "tcu_processes", "Processo excluído.")
+
+
 with st.sidebar:
     with st.container(key="sidebar_brand"):
         _cor_marca = COLOR_PALETTES[st.session_state.color_palette]["sidebar-title"]
@@ -3715,6 +4930,10 @@ with st.sidebar:
 
     if st.session_state.active_module == "Autenticações" and not _autenticacoes_visivel():
         st.session_state.active_module = "Links e E-mails"  # aba oculta: o e-mail fica em Links e E-mails
+    # Monitoramento e Cadastro viraram as duas partes de Processos e CNPJ.
+    _TELAS_ANTIGAS = {"Monitoramento": "Itens monitorados", "Cadastro": "Cadastro"}
+    if st.session_state.active_module in _TELAS_ANTIGAS:
+        ir_para(f"{PROCESSOS_CNPJ} › {_TELAS_ANTIGAS[st.session_state.active_module]}")
     _active_module = st.session_state.active_module
 
     if st.button(
@@ -3736,21 +4955,12 @@ with st.sidebar:
         st.rerun()
 
     if st.button(
-        ":material/monitoring: Monitoramento",
-        key="nav_monitoramento_button",
-        type="primary" if _active_module == "Monitoramento" else "secondary",
+        f":material/folder_open: {PROCESSOS_CNPJ}",
+        key="nav_processos_button",
+        type="primary" if _active_module == PROCESSOS_CNPJ else "secondary",
         use_container_width=True,
     ):
-        st.session_state.active_module = "Monitoramento"
-        st.rerun()
-
-    if st.button(
-        ":material/app_registration: Cadastro",
-        key="nav_cadastro_button",
-        type="primary" if _active_module == "Cadastro" else "secondary",
-        use_container_width=True,
-    ):
-        st.session_state.active_module = "Cadastro"
+        ir_para(PROCESSOS_CNPJ)
         st.rerun()
 
     module = st.session_state.active_module
@@ -3807,7 +5017,7 @@ render_alerts_panel()
 
 if module is None:
     usuario_nome = st.session_state.firm_profile.get("usuario", "").strip()
-    welcome_title = f"Bem-vindo ao gestorjus, {html.escape(usuario_nome)}" if usuario_nome else "Bem-vindo ao gestorjus"
+    welcome_title = f"Bem-vindo ao gestorjus, {html.escape(usuario_nome)}." if usuario_nome else "Bem-vindo ao gestorjus."
     st.markdown(
         '<div class="welcome-screen">'
         f'<h1>{welcome_title}</h1>'
@@ -3853,7 +5063,7 @@ elif module == "Painel Geral":
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
-        '<h1>Painel Geral.</h1>'
+        '<h1>Painel Geral</h1>'
         '<div class="lede">Visão consolidada de todos os processos, CNPJs e órgãos monitorados pelo escritório, '
         'reunidos em um único lugar.</div>'
         '</div></div>',
@@ -3862,84 +5072,10 @@ elif module == "Painel Geral":
 
     st.markdown('<div class="eyebrow">TODOS OS ITENS MONITORADOS</div>', unsafe_allow_html=True)
 
-    def _tcu_paste_import_widget(proc: dict) -> None:
-        with st.expander(
-            "Colar histórico do Conecta TCU",
-            expanded=not proc.get("movements_conecta"),
-        ):
-            st.caption(
-                "Na aba HISTÓRICO do Conecta TCU, selecione e copie as linhas do processo e cole abaixo. "
-                "Formato esperado por linha: \"DD/MM/AAAA HH:MM:SS - descrição\"."
-            )
-            tcu_conecta_texto = st.text_area(
-                "Colar histórico",
-                height=150,
-                key=f"painel_tcu_conecta_paste_{proc['number']}",
-                label_visibility="collapsed",
-            )
-            if st.button("Importar", key=f"painel_tcu_conecta_import_{proc['number']}"):
-                tcu_conecta_novos = importar_historico_conecta_tcu(proc, tcu_conecta_texto)
-                if tcu_conecta_novos:
-                    st.success(f"{tcu_conecta_novos} movimentação(ões) nova(s) importada(s).")
-                else:
-                    st.warning("Nenhuma movimentação nova reconhecida nesse texto.")
-
-    def _abrir_dialog_painel_processo(kind: str, item: dict) -> None:
-        if kind == "DJe":
-            show_movimentacoes_dialog(
-                f"{item['label']} · {item['number']}",
-                ultima_atualizacao=st.session_state.query_timestamps.get(item["number"]),
-                consultar_action=lambda numero=item["number"]: consultar_dje_processo(numero),
-                refresh=lambda numero=item["number"]: {
-                    "sources": {
-                        "Movimentações (DataJud)": dje_datajud_rows(numero),
-                        "Diário (DJEN)": dje_djen_rows(numero),
-                    },
-                    "ultima_atualizacao": st.session_state.query_timestamps.get(numero),
-                },
-                sources={
-                    "Movimentações (DataJud)": dje_datajud_rows(item["number"]),
-                    "Diário (DJEN)": dje_djen_rows(item["number"]),
-                },
-                default_source="Movimentações (DataJud)",
-                notice=lambda numero=item["number"]: _render_dje_dialog_notices(numero),
-            )
-        elif kind == "TCU":
-            _tcu_conectado_painel = gmail_pode_ler_caixa()
-            show_movimentacoes_dialog(
-                f"TCU · {item['number']}",
-                ultima_atualizacao=item.get("last_query"),
-                consultar_link=item.get("conecta_url") or tcu_conecta_url(item["number"]),
-                consultar_proc=item,
-                refresh=lambda proc=item: {
-                    "sources": {
-                        "Push": movimentacoes_tcu_processo(proc),
-                        "Conecta TCU": movimentacoes_tcu_conecta(proc),
-                    },
-                    "ultima_atualizacao": proc.get("last_query"),
-                },
-                sources={
-                    "Push": movimentacoes_tcu_processo(item),
-                    "Conecta TCU": movimentacoes_tcu_conecta(item),
-                },
-                default_source="Push",
-                source_widgets={"Conecta TCU": lambda proc=item: _tcu_paste_import_widget(proc)},
-                sincronizar_action=sincronizar_tcu_push,
-                sincronizar_disabled=not _tcu_conectado_painel,
-                sincronizar_help=(
-                    "Lê a caixa do Gmail conectado em busca de e-mails de push do TCU."
-                    if _tcu_conectado_painel else TCU_SEM_LEITURA_MSG
-                ),
-                busca_publica_url=tcu_pesquisa_publica_url(item["number"]),
-            )
-        else:
-            abrir_movimentacoes_sei(item)
-
     _painel_tabs = st.tabs(["Processos", "CNPJ"] if conector_ativo("DJe") else ["Processos"])
     painel_tab_processos = _painel_tabs[0]
 
     with painel_tab_processos:
-        st.session_state.setdefault("painel_proc_filters", {"sistemas": [], "responsaveis": []})
         painel_proc_refs = [
             (kind, item)
             for kind, items in (
@@ -3966,15 +5102,20 @@ elif module == "Painel Geral":
 
             painel_proc_toolbar = st.container(key="painel_proc_toolbar")
 
-            painel_proc_filters = st.session_state["painel_proc_filters"]
-            filtered_proc_refs = painel_proc_refs
-            if painel_proc_filters["sistemas"]:
-                filtered_proc_refs = [(k, item) for k, item in filtered_proc_refs if k in painel_proc_filters["sistemas"]]
-            if painel_proc_filters["responsaveis"]:
-                filtered_proc_refs = [
-                    (k, item) for k, item in filtered_proc_refs
-                    if (item.get("responsavel") or "não informado") in painel_proc_filters["responsaveis"]
-                ]
+            painel_proc_valores = {
+                "orgaos": lambda ref: orgao_do_processo(*ref),
+                "sistemas": lambda ref: ref[0],
+                "responsaveis": lambda ref: responsavel_de(ref[1]),
+                "ultima": lambda ref: ultima_consulta_de(*ref),
+            }
+            painel_proc_campos = [
+                ("orgaos", "Órgão", opcoes_de(painel_proc_refs, painel_proc_valores["orgaos"]), True),
+                ("sistemas", "Sistema", [s for s in ["DJe", "SEI", "TCU"] if conector_ativo(s)], True),
+                ("responsaveis", "Responsável", opcoes_de(painel_proc_refs, painel_proc_valores["responsaveis"]), True),
+                ULTIMA_ATUALIZACAO,
+            ]
+            filtered_proc_refs = monitorados.filtrar(
+                painel_proc_refs, st.session_state.get("painel_proc_filters"), painel_proc_valores)
             if painel_proc_search.strip():
                 painel_proc_term = painel_proc_search.strip().lower()
                 filtered_proc_refs = [
@@ -3982,18 +5123,14 @@ elif module == "Painel Geral":
                     if painel_proc_term in item["number"].lower()
                     or painel_proc_term in (item["label"] if k == "DJe" else (item.get("interessado") or "")).lower()
                     or painel_proc_term in k.lower()
-                    or painel_proc_term in (
-                        resolve_orgao_label(item["number"]) if k == "DJe"
-                        else "TCU" if k == "TCU"
-                        else item["org"]
-                    ).lower()
+                    or painel_proc_term in orgao_do_processo(k, item).lower()
                 ]
 
             painel_proc_dje_numeros = [item["number"] for k, item in filtered_proc_refs if k == "DJe"]
 
             with painel_proc_toolbar:
-                if st.button(":material/filter_alt:", key="toolbar_filter_painel_proc", help="Filtrar"):
-                    show_painel_proc_filter_dialog()
+                botao_de_filtro("toolbar_filter_painel_proc", show_filtrar_processos_dialog, "painel_proc_filters",
+                                painel_proc_campos)
                 if conector_ativo("DJe") and st.button(
                     ":material/sync:",
                     key="toolbar_consultar_todos_painel_proc",
@@ -4010,17 +5147,11 @@ elif module == "Painel Geral":
                 painel_proc_rows = [
                     {
                         "Número do processo": item["number"],
-                        "Interessado": item["label"] if kind == "DJe" else (item.get("interessado") or "não informado"),
                         "Sistema": kind,
-                        "Órgão": (
-                            resolve_orgao_label(item["number"]) if kind == "DJe"
-                            else "TCU" if kind == "TCU"
-                            else item["org"]
-                        ),
+                        "Órgão": orgao_do_processo(kind, item),
+                        "Interessado": item["label"] if kind == "DJe" else (item.get("interessado") or "não informado"),
                         "Responsável": item.get("responsavel") or "não informado",
-                        "Última consulta": ultima_consulta_label(
-                            st.session_state.query_timestamps.get(item["number"]) if kind == "DJe" else item.get("last_query")
-                        ),
+                        "Última consulta": ultima_consulta_label(ultima_consulta_de(kind, item)),
                     }
                     for kind, item in filtered_proc_refs
                 ]
@@ -4036,22 +5167,22 @@ elif module == "Painel Geral":
                     key="painel_proc_table",
                 )
                 selected_rows = selection.get("selection", {}).get("rows", []) if selection else []
+            legenda_de_filtros("painel_proc_filters", painel_proc_campos, len(filtered_proc_refs), len(painel_proc_refs))
 
             with painel_proc_hist_col:
-                st.markdown('<div class="eyebrow">Ver histórico do processo:</div>', unsafe_allow_html=True)
+                st.markdown('<div class="eyebrow">Selecione um processo na tabela:</div>', unsafe_allow_html=True)
                 if st.button(
-                    "Consultar",
+                    f":material/sync: {ATUALIZAR_MOVIMENTACOES}",
                     key="painel_proc_ver_historico",
                     type="primary",
                     disabled=not selected_rows,
                     use_container_width=True,
                 ):
                     kind, item = filtered_proc_refs[selected_rows[0]]
-                    _abrir_dialog_painel_processo(kind, item)
+                    abrir_movimentacoes_item(kind, item)
 
     if conector_ativo("DJe"):
         with _painel_tabs[1]:
-            st.session_state.setdefault("painel_cnpj_filters", {"responsaveis": []})
             if not st.session_state.monitored_cnpjs:
                 status("Nenhum CNPJ monitorado ainda. Cadastre um CNPJ para começar.", "warn")
             else:
@@ -4067,13 +5198,13 @@ elif module == "Painel Geral":
 
                 painel_cnpj_toolbar = st.container(key="painel_cnpj_toolbar")
 
-                painel_cnpj_filters = st.session_state["painel_cnpj_filters"]
-                filtered_cnpj_items = st.session_state.monitored_cnpjs
-                if painel_cnpj_filters["responsaveis"]:
-                    filtered_cnpj_items = [
-                        item for item in filtered_cnpj_items
-                        if (item.get("responsavel") or "não informado") in painel_cnpj_filters["responsaveis"]
-                    ]
+                painel_cnpj_campos = [
+                    ("responsaveis", "Responsável", opcoes_de(st.session_state.monitored_cnpjs, responsavel_de), True),
+                    ULTIMA_ATUALIZACAO,
+                ]
+                filtered_cnpj_items = monitorados.filtrar(
+                    st.session_state.monitored_cnpjs, st.session_state.get("painel_cnpj_filters"),
+                    {"responsaveis": responsavel_de, "ultima": lambda item: ultima_consulta_de("CNPJ", item)})
                 if painel_cnpj_search.strip():
                     painel_cnpj_term = painel_cnpj_search.strip().lower()
                     filtered_cnpj_items = [
@@ -4085,8 +5216,8 @@ elif module == "Painel Geral":
                     ]
 
                 with painel_cnpj_toolbar:
-                    if st.button(":material/filter_alt:", key="toolbar_filter_painel_cnpj", help="Filtrar"):
-                        show_painel_cnpj_filter_dialog()
+                    botao_de_filtro("toolbar_filter_painel_cnpj", show_filtrar_cnpjs_dialog, "painel_cnpj_filters",
+                                    painel_cnpj_campos)
                     if st.button(
                         ":material/sync:",
                         key="toolbar_consultar_todos_painel_cnpj",
@@ -4103,10 +5234,10 @@ elif module == "Painel Geral":
                     painel_cnpj_rows = [
                         {
                             "CNPJ": format_cnpj_br(item["cnpj"]),
-                            "Interessado": item.get("interessado") or "não informado",
                             "Sistema": "DJe",
-                            "Responsável": item.get("responsavel") or "não informado",
                             "Razão Social": item["label"],
+                            "Interessado": item.get("interessado") or "não informado",
+                            "Responsável": item.get("responsavel") or "não informado",
                             "Última consulta": ultima_consulta_label(st.session_state.cnpj_query_timestamps.get(item["cnpj"])),
                         }
                         for item in filtered_cnpj_items
@@ -4123,980 +5254,125 @@ elif module == "Painel Geral":
                         key="painel_cnpj_table",
                     )
                     cnpj_selected_rows = cnpj_selection.get("selection", {}).get("rows", []) if cnpj_selection else []
+                legenda_de_filtros("painel_cnpj_filters", painel_cnpj_campos, len(filtered_cnpj_items),
+                                   len(st.session_state.monitored_cnpjs))
 
                 with painel_cnpj_hist_col:
-                    st.markdown('<div class="eyebrow">Ver histórico do CNPJ:</div>', unsafe_allow_html=True)
+                    st.markdown('<div class="eyebrow">Selecione um CNPJ na tabela:</div>', unsafe_allow_html=True)
                     if st.button(
-                        "Consultar",
+                        f":material/sync: {ATUALIZAR_MOVIMENTACOES}",
                         key="painel_cnpj_ver_historico",
                         type="primary",
                         disabled=not cnpj_selected_rows,
                         use_container_width=True,
                     ):
-                        item = filtered_cnpj_items[cnpj_selected_rows[0]]
-                        show_movimentacoes_dialog(
-                            item["label"],
-                            ultima_atualizacao=st.session_state.cnpj_query_timestamps.get(item["cnpj"]),
-                            consultar_action=lambda cnpj_item=item: consultar_dje_cnpj(cnpj_item),
-                            refresh=lambda cnpj_item=item: {
-                                "sources": {
-                                    "Movimentações (DJe)": [],
-                                    "Diário (DJEN)": movimentacoes_cnpj(cnpj_item["cnpj"]),
-                                },
-                                "ultima_atualizacao": st.session_state.cnpj_query_timestamps.get(cnpj_item["cnpj"]),
-                            },
-                            sources={
-                                "Movimentações (DJe)": [],
-                                "Diário (DJEN)": movimentacoes_cnpj(item["cnpj"]),
-                            },
-                            default_source="Diário (DJEN)",
-                            unavailable_sources={"Movimentações (DJe)": DJE_CNPJ_NOT_IMPLEMENTED_MSG},
-                            notice=_djen_notice_for(st.session_state.djen_cnpj_results.get(item["cnpj"])),
-                        )
+                        abrir_movimentacoes_item("CNPJ", filtered_cnpj_items[cnpj_selected_rows[0]])
 
-elif module == "Monitoramento":
-    st.markdown(
-        '<div class="hero"><div>'
-        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
-        '<h1>Monitoramento.</h1>'
-        '<div class="lede">Selecione o órgão/sistema que deseja monitorar. Cada aba explica como a consulta é '
-        'feita antes de você iniciá-la.</div>'
-        '</div></div>',
-        unsafe_allow_html=True,
-    )
-
-    _mon_plataformas = [p for p in PLATAFORMAS if conector_ativo(p)]
-    if not _mon_plataformas:
-        status("Nenhum conector de monitoramento ativo nesta versão.", "warn")
-    _mon_tabs = dict(zip(_mon_plataformas, st.tabs(_mon_plataformas))) if _mon_plataformas else {}
-
-    if "DJe" in _mon_tabs:
-        with _mon_tabs["DJe"]:
-            mon_cons_tab_cnpj, mon_cons_tab_cnj = st.tabs(["CNPJ", "Processos"])
-
-            with mon_cons_tab_cnj:
-                if not st.session_state.processes:
-                    status("Nenhum processo cadastrado ainda. Cadastre um processo para consultar.", "warn")
-                else:
-                    process_options = [f"{item['label']} · {item['number']}" for item in st.session_state.processes]
-                    current_number = st.session_state.process_number
-                    default_index = next(
-                        (i for i, item in enumerate(st.session_state.processes) if item["number"] == current_number), 0
-                    )
-                    select_process_col, periodo_col = st.columns([2, 3])
-                    with select_process_col:
-                        st.markdown('<div class="eyebrow">Selecionar processo:</div>', unsafe_allow_html=True)
-                        selected_process = st.selectbox(
-                            "Selecionar processo para consulta",
-                            process_options,
-                            index=default_index,
-                            key="consulta_select_process",
-                            label_visibility="collapsed",
-                        )
-                    periodo_data_inicial, periodo_data_final = render_periodo_selector_row("dje_processo", periodo_col)
-                    selected_index = process_options.index(selected_process)
-                    st.session_state.process_number = st.session_state.processes[selected_index]["number"]
-                    process_number = st.session_state.process_number
-                    selected_label = st.session_state.processes[selected_index]["label"]
-
-                    consultar_col, info_col = st.columns([4, 1])
-                    with consultar_col:
-                        consultar_dje_clicked = st.button(
-                            "Consultar movimentações", type="primary", use_container_width=True, key="consultar_dje_processo"
-                        )
-                    with info_col:
-                        if st.button("Informações", key="info_dje_processo", use_container_width=True):
-                            show_monitoramento_info_dialog("DJe")
-
-                    if consultar_dje_clicked:
-                        with st.spinner("Consultando DataJud e DJEN..."):
-                            consultar_dje_processo(process_number)
-
-                    djen_response = st.session_state.djen_results.get(process_number)
-                    datajud_result = st.session_state.datajud_results.get(process_number)
-                    last_query = st.session_state.query_timestamps.get(process_number)
-
-                    datajud_rows = dje_datajud_rows(process_number)
-                    djen_rows = dje_djen_rows(process_number)
-
-                    datajud_rows_periodo = filter_rows_by_date_range(datajud_rows, periodo_data_inicial, periodo_data_final)
-                    djen_rows_periodo = filter_rows_by_date_range(djen_rows, periodo_data_inicial, periodo_data_final)
-
-                    summary_a, summary_b, summary_c = st.columns(3)
-                    with summary_a:
-                        movements_found = len(datajud_rows_periodo) if datajud_result else "—"
-                        card("MOVIMENTAÇÕES ENCONTRADAS", str(movements_found), "DataJud")
-                    with summary_b:
-                        publications_found = str(len(djen_rows_periodo)) if djen_response else "—"
-                        card("PUBLICAÇÕES NO DIÁRIO", publications_found, "DJEN")
-                    with summary_c:
-                        last_query_label = last_query.strftime("%d/%m/%Y %H:%M") if last_query else "—"
-                        card("ÚLTIMA CONSULTA", last_query_label, "data e hora")
-
-                    if notice := _djen_notice_for(djen_response):
-                        notice()
-                    _render_datajud_notice_for(datajud_result)
-
-                    if datajud_result:
-                        source = datajud_result["source"]
-                        assuntos = ", ".join(a.get("nome", "") for a in source.get("assuntos", []) if a.get("nome")) or "não informado"
-                        st.markdown('<div class="eyebrow" style="margin-top:1.2rem;">Dados do processo:</div>', unsafe_allow_html=True)
-                        st.markdown(
-                            f"**Classe:** {source.get('classe', {}).get('nome', 'não informada')} &nbsp;·&nbsp; "
-                            f"**Assunto:** {assuntos} &nbsp;·&nbsp; "
-                            f"**Grau:** {source.get('grau', 'não informado')} &nbsp;·&nbsp; "
-                            f"**Sistema:** {source.get('sistema', {}).get('nome', 'não informado')} &nbsp;·&nbsp; "
-                            f"**Ajuizamento:** {format_date_br(source.get('dataAjuizamento')) or 'não informado'}"
-                        )
-
-                    if datajud_rows or djen_rows:
-                        timeline_source = st.segmented_control(
-                            "Fonte",
-                            ["Movimentações (DataJud)", "Diário (DJEN)"],
-                            default="Movimentações (DataJud)",
-                            key="timeline_source",
-                            label_visibility="collapsed",
-                        ) or "Movimentações (DataJud)"
-                        timeline_rows_all = datajud_rows if timeline_source == "Movimentações (DataJud)" else djen_rows
-                        timeline_rows = filter_rows_by_date_range(timeline_rows_all, periodo_data_inicial, periodo_data_final)
-                        if timeline_rows:
-                            timeline_rows = sorted(timeline_rows, key=lambda row: row.get("Data") or date.min, reverse=True)
-                            column_config = {"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")}
-                            if "Origem" in timeline_rows[0]:
-                                column_config["Origem"] = st.column_config.LinkColumn("Origem", display_text="Abrir ↗")
-                            st.dataframe(timeline_rows, use_container_width=True, hide_index=True, column_config=column_config)
-                        elif timeline_rows_all and (periodo_data_inicial or periodo_data_final):
-                            status("Nenhuma movimentação encontrada no período selecionado.", "warn")
-                        else:
-                            status("Nenhum registro disponível para esta visualização ainda.")
-
-            with mon_cons_tab_cnpj:
-                if not st.session_state.monitored_cnpjs:
-                    status("Nenhum CNPJ cadastrado ainda. Cadastre um CNPJ para consultar.", "warn")
-                else:
-                    cnpj_options = [f"{item['label']} · {format_cnpj_br(item['cnpj'])}" for item in st.session_state.monitored_cnpjs]
-
-                    select_cnpj_col, cnpj_periodo_col = st.columns([2, 3])
-                    with select_cnpj_col:
-                        st.markdown('<div class="eyebrow">Selecionar CNPJ:</div>', unsafe_allow_html=True)
-                        selected_cnpj_option = st.selectbox(
-                            "Selecionar CNPJ para consulta",
-                            cnpj_options,
-                            key="consulta_select_cnpj",
-                            label_visibility="collapsed",
-                        )
-                    periodo_cnpj_data_inicial, periodo_cnpj_data_final = render_periodo_selector_row(
-                        "dje_cnpj", cnpj_periodo_col
-                    )
-
-                    selected_cnpj_index = cnpj_options.index(selected_cnpj_option)
-                    selected_cnpj_item = st.session_state.monitored_cnpjs[selected_cnpj_index]
-                    cnpj_key = selected_cnpj_item["cnpj"]
-
-                    consultar_cnpj_col, info_cnpj_col = st.columns([4, 1])
-                    with consultar_cnpj_col:
-                        consultar_cnpj_clicked = st.button(
-                            "Consultar movimentações", type="primary", use_container_width=True, key="consult_cnpj"
-                        )
-                    with info_cnpj_col:
-                        if st.button("Informações", key="info_dje_cnpj", use_container_width=True):
-                            show_monitoramento_info_dialog("DJe")
-
-                    if consultar_cnpj_clicked:
-                        with st.spinner("Consultando o DJe e DJEN..."):
-                            consultar_dje_cnpj(selected_cnpj_item)
-
-                    djen_cnpj_response = st.session_state.djen_cnpj_results.get(cnpj_key)
-                    last_cnpj_query = st.session_state.cnpj_query_timestamps.get(cnpj_key)
-
-                    cnpj_djen_rows_all = movimentacoes_cnpj(cnpj_key)
-                    cnpj_djen_rows_periodo = filter_rows_by_date_range(
-                        cnpj_djen_rows_all, periodo_cnpj_data_inicial, periodo_cnpj_data_final
-                    )
-
-                    summary_cnpj_a, summary_cnpj_b = st.columns(2)
-                    with summary_cnpj_a:
-                        publications_found = str(len(cnpj_djen_rows_periodo)) if djen_cnpj_response else "—"
-                        card("PUBLICAÇÕES NO DIÁRIO", publications_found, "DJEN")
-                    with summary_cnpj_b:
-                        last_cnpj_query_label = last_cnpj_query.strftime("%d/%m/%Y %H:%M") if last_cnpj_query else "—"
-                        card("ÚLTIMA CONSULTA", last_cnpj_query_label, "data e hora")
-
-                    if notice := _djen_notice_for(djen_cnpj_response):
-                        notice()
-
-                    if cnpj_djen_rows_all:
-                        cnpj_timeline_source = st.segmented_control(
-                            "Fonte",
-                            ["Movimentações (DJe)", "Diário (DJEN)"],
-                            default="Diário (DJEN)",
-                            key="cnpj_timeline_source",
-                            label_visibility="collapsed",
-                        ) or "Diário (DJEN)"
-                        if cnpj_timeline_source == "Movimentações (DJe)":
-                            status(DJE_CNPJ_NOT_IMPLEMENTED_MSG)
-                        else:
-                            cnpj_timeline_rows = filter_rows_by_date_range(
-                                cnpj_djen_rows_all, periodo_cnpj_data_inicial, periodo_cnpj_data_final
-                            )
-                            if cnpj_timeline_rows:
-                                cnpj_timeline_rows = sorted(cnpj_timeline_rows, key=lambda row: row.get("Data") or date.min, reverse=True)
-                                st.dataframe(
-                                    cnpj_timeline_rows,
-                                    use_container_width=True,
-                                    hide_index=True,
-                                    column_config={
-                                        "Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY"),
-                                        "Origem": st.column_config.LinkColumn("Origem", display_text="Abrir ↗"),
-                                    },
-                                )
-                            elif cnpj_djen_rows_all and (periodo_cnpj_data_inicial or periodo_cnpj_data_final):
-                                status("Nenhuma movimentação encontrada no período selecionado.", "warn")
-                            else:
-                                status("Nenhum registro disponível para esta visualização ainda.")
-                    else:
-                        status("Nenhum registro disponível para esta visualização ainda.")
-
-    if "DET" in _mon_tabs:
-        with _mon_tabs["DET"]:
-            det_consultar_col, det_info_col = st.columns([4, 1])
-            with det_consultar_col:
-                st.button("Consultar DET", disabled=True, use_container_width=True, key="consultar_det")
-            with det_info_col:
-                if st.button("Informações", key="info_det", use_container_width=True):
-                    show_monitoramento_info_dialog("DET")
-
-    if "SEI" in _mon_tabs:
-        with _mon_tabs["SEI"]:
-
-            SEI_TODOS_ORGAOS = "Todos os Órgãos"
-            sei_cons_tab_labels = [SEI_TODOS_ORGAOS] + st.session_state.sei_orgaos
-            sei_cons_tabs = st.tabs(sei_cons_tab_labels)
-
-            with sei_cons_tabs[0]:
-                st.session_state.setdefault("sei_todos_filters", {"orgaos": [], "status": []})
-
-                search_col, ver_historico_col = st.columns([3, 2])
-                with search_col:
-                    st.markdown('<div class="eyebrow">Buscar processo:</div>', unsafe_allow_html=True)
-                    sei_search_all = st.text_input(
-                        "Buscar processo",
-                        placeholder="Buscar por número, interessado ou órgão",
-                        key="sei_search_todos",
-                        label_visibility="collapsed",
-                    )
-
-                filter_row = st.container(key="sei_todos_toolbar")
-
-                sei_todos_filters = st.session_state["sei_todos_filters"]
-                filtered_all = st.session_state.sei_processes
-                if sei_todos_filters["orgaos"]:
-                    filtered_all = [p for p in filtered_all if p["org"] in sei_todos_filters["orgaos"]]
-                if sei_todos_filters["status"]:
-                    filtered_all = [p for p in filtered_all if sei_link_status(p)[1] in sei_todos_filters["status"]]
-                if sei_search_all.strip():
-                    term_all = sei_search_all.strip().lower()
-                    filtered_all = [
-                        p for p in filtered_all
-                        if term_all in p["number"].lower()
-                        or term_all in (p.get("interessado") or "").lower()
-                        or term_all in p["org"].lower()
-                    ]
-
-                selected_rows: list[int] = []
-
-                with filter_row:
-                    if st.button(":material/filter_alt:", key="toolbar_filter_sei_todos", help="Filtrar"):
-                        show_sei_todos_filter_dialog()
-
-                if not filtered_all:
-                    status("Nenhum processo encontrado para os filtros selecionados.")
-                else:
-                    table_rows = [
-                        {
-                            "Número": proc["number"],
-                            "Órgão": proc["org"],
-                            "Interessado": proc.get("interessado") or "não informado",
-                            "Responsável": proc.get("responsavel") or "não informado",
-                            "Link de acesso": sei_consultar_link(proc),
-                            "Status do link": sei_link_status(proc)[0],
-                        }
-                        for proc in filtered_all
-                    ]
-                    selection = st.dataframe(
-                        estilizar_responsavel(pd.DataFrame(table_rows)),
-                        use_container_width=True,
-                        hide_index=True,
-                        on_select="rerun",
-                        selection_mode="single-row",
-                        key="sei_todos_table",
-                        column_config={
-                            "Número": st.column_config.TextColumn("Número", width="small"),
-                            "Órgão": st.column_config.TextColumn("Órgão", width="medium"),
-                            "Interessado": st.column_config.TextColumn("Interessado", width="medium"),
-                            "Responsável": st.column_config.TextColumn("Responsável", width="medium"),
-                            "Link de acesso": st.column_config.LinkColumn(
-                                "Link de acesso", display_text="Abrir ↗", width="small"
-                            ),
-                            "Status do link": st.column_config.TextColumn("Status do link", width="medium"),
-                        },
-                    )
-                    selected_rows = selection.get("selection", {}).get("rows", []) if selection else []
-
-                with ver_historico_col:
-                    st.markdown(
-                        '<div class="eyebrow">Selecione um processo para consultar.</div>',
-                        unsafe_allow_html=True,
-                    )
-                    if st.button(
-                        "Consultar movimentações",
-                        key="sei_todos_ver_historico",
-                        type="primary",
-                        disabled=not selected_rows,
-                        use_container_width=True,
-                    ):
-                        abrir_movimentacoes_sei(filtered_all[selected_rows[0]])
-
-            for sei_org_tab, sei_org_name in zip(sei_cons_tabs[1:], st.session_state.sei_orgaos):
-                with sei_org_tab:
-                    org_processes = [p for p in st.session_state.sei_processes if p["org"] == sei_org_name]
-
-                    if not org_processes:
-                        status(f"Nenhum processo cadastrado para {sei_org_name}. Cadastre um processo para consultar.", "warn")
-                    else:
-                        process_options = [
-                            f"{p['number']} · {p.get('interessado') or 'sem interessado'}" for p in org_processes
-                        ]
-                        select_process_col, _spacer_col = st.columns([2, 3])
-                        with select_process_col:
-                            st.markdown('<div class="eyebrow">Selecionar processo:</div>', unsafe_allow_html=True)
-                            selected_process = st.selectbox(
-                                "Selecionar processo para consulta",
-                                process_options,
-                                key=f"sei_select_process_{sei_org_name}",
-                                label_visibility="collapsed",
-                            )
-                        selected_index = process_options.index(selected_process)
-                        proc = org_processes[selected_index]
-
-                        link = sei_consultar_link(proc)
-
-                        consultar_col, info_col = st.columns([4, 1])
-                        with consultar_col:
-                            st.link_button(
-                                "Consultar movimentações",
-                                link or "#",
-                                type="primary",
-                                use_container_width=True,
-                                disabled=not link,
-                                key=f"consultar_sei_{sei_org_name}",
-                            )
-                        with info_col:
-                            if st.button("Informações", key=f"info_sei_{sei_org_name}", use_container_width=True):
-                                show_monitoramento_info_dialog("SEI")
-
-                        if not link:
-                            if proc.get("forma_acesso") == "Consulta pública":
-                                status(
-                                    f"Link do portal de consulta pública não cadastrado para {sei_org_name}.", "warn"
-                                )
-                            else:
-                                status("Link de acesso não cadastrado para este processo. Cadastre em Links e E-mails.", "warn")
-
-                        _atualizar_e_informar_sei(proc, "aba")
-
-                        ultima_data, ultima_descricao = ultima_movimentacao_sei(proc)
-                        last_query = proc.get("last_query")
-
-                        summary_a, summary_b, summary_c = st.columns(3)
-                        with summary_a:
-                            card(
-                                "INTERESSADO",
-                                proc.get("interessado") or "não informado",
-                                proc.get("responsavel") or "sem responsável",
-                            )
-                        with summary_b:
-                            card(
-                                "ÚLTIMA MOVIMENTAÇÃO",
-                                ultima_data.strftime("%d/%m/%Y") if ultima_data else "—",
-                                ultima_descricao or "sem registro",
-                            )
-                        with summary_c:
-                            last_query_label = last_query.strftime("%d/%m/%Y %H:%M") if last_query else "—"
-                            card("ÚLTIMA CONSULTA", last_query_label, "data e hora")
-
-                        st.markdown(
-                            '<div class="eyebrow" style="margin-top:1.2rem;">Movimentações registradas:</div>',
-                            unsafe_allow_html=True,
-                        )
-                        mov_rows = movimentacoes_sei_processo(proc)
-                        if mov_rows:
-                            mov_rows_sorted = sorted(mov_rows, key=lambda r: r.get("Data") or date.min, reverse=True)
-                            st.dataframe(
-                                mov_rows_sorted,
-                                use_container_width=True,
-                                hide_index=True,
-                                column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")},
-                            )
-                        else:
-                            status("Nenhuma movimentação registrada ainda para este processo.")
-
-    if "TCU" in _mon_tabs:
-        with _mon_tabs["TCU"]:
-            _tcu_conectado = gmail_pode_ler_caixa()
-
-            if not st.session_state.tcu_processes:
-                status("Nenhum processo TCU cadastrado ainda. Cadastre um processo para consultar.", "warn")
-            else:
-                tcu_process_options = [
-                    f"{p['number']} · {p.get('interessado') or 'sem interessado'}" for p in st.session_state.tcu_processes
-                ]
-                select_tcu_col, sync_tcu_col = st.columns([2, 3])
-                with select_tcu_col:
-                    st.markdown('<div class="eyebrow">Selecionar processo:</div>', unsafe_allow_html=True)
-                    selected_tcu_process = st.selectbox(
-                        "Selecionar processo TCU",
-                        tcu_process_options,
-                        key="tcu_select_process",
-                        label_visibility="collapsed",
-                    )
-                with sync_tcu_col:
-                    st.markdown('<div class="eyebrow">Sincronizar com Push:</div>', unsafe_allow_html=True)
-                    if st.button(
-                        "Sincronizar",
-                        use_container_width=True,
-                        key="sincronizar_tcu",
-                        disabled=not _tcu_conectado,
-                        help="Lê a caixa do Gmail conectado em busca de e-mails de push do TCU."
-                        if _tcu_conectado else TCU_SEM_LEITURA_MSG,
-                    ):
-                        with st.spinner("Sincronizando..."):
-                            tcu_novos, tcu_avisos = sincronizar_tcu_push()
-                        if tcu_novos:
-                            st.success(f"{tcu_novos} nova(s) movimentação(ões) importada(s).")
-                        elif not tcu_avisos:
-                            st.info("Nenhuma movimentação nova encontrada.")
-                        for tcu_aviso in tcu_avisos:
-                            st.warning(tcu_aviso)
-
-                selected_tcu_index = tcu_process_options.index(selected_tcu_process)
-                tcu_proc = st.session_state.tcu_processes[selected_tcu_index]
-
-                tcu_consultar_url = tcu_proc.get("conecta_url") or tcu_conecta_url(tcu_proc["number"])
-
-                consultar_tcu_col, info_tcu_col = st.columns([4, 1])
-                with consultar_tcu_col:
-                    st.link_button(
-                        "Consultar no Conecta TCU",
-                        tcu_consultar_url,
-                        type="primary",
-                        use_container_width=True,
-                        key="consultar_tcu_processo",
-                    )
-                st.caption(
-                    "Exige login no Conecta TCU (histórico completo). Sem login? "
-                    f"[Busca pública, sem login ↗]({tcu_pesquisa_publica_url(tcu_proc['number'])})"
-                )
-                with info_tcu_col:
-                    if st.button("Informações", key="info_tcu", use_container_width=True):
-                        show_monitoramento_info_dialog("TCU")
-
-                tcu_ultima_data, tcu_ultima_descricao = ultima_movimentacao_tcu(tcu_proc)
-                tcu_last_query = tcu_proc.get("last_query")
-
-                tcu_summary_a, tcu_summary_b, tcu_summary_c = st.columns(3)
-                with tcu_summary_a:
-                    card(
-                        "INTERESSADO",
-                        tcu_proc.get("interessado") or "não informado",
-                        tcu_proc.get("responsavel") or "sem responsável",
-                    )
-                with tcu_summary_b:
-                    card(
-                        "ÚLTIMA MOVIMENTAÇÃO",
-                        tcu_ultima_data.strftime("%d/%m/%Y") if tcu_ultima_data else "—",
-                        tcu_ultima_descricao or "sem registro",
-                    )
-                with tcu_summary_c:
-                    tcu_last_query_label = tcu_last_query.strftime("%d/%m/%Y %H:%M") if tcu_last_query else "—"
-                    card("ÚLTIMA CONSULTA", tcu_last_query_label, "data e hora")
-
-                st.markdown(
-                    '<div class="eyebrow" style="margin-top:1.2rem;">Movimentações registradas:</div>',
-                    unsafe_allow_html=True,
-                )
-                tcu_fonte = st.segmented_control(
-                    "Fonte",
-                    ["Push", "Conecta TCU"],
-                    default="Push",
-                    key=f"tcu_fonte_{tcu_proc['number']}",
-                    label_visibility="collapsed",
-                ) or "Push"
-
-                if tcu_fonte == "Push":
-                    tcu_mov_rows = movimentacoes_tcu_processo(tcu_proc)
-                    if tcu_mov_rows:
-                        tcu_mov_rows_sorted = sorted(tcu_mov_rows, key=lambda r: r.get("Data") or date.min, reverse=True)
-                        st.dataframe(
-                            tcu_mov_rows_sorted,
-                            use_container_width=True,
-                            hide_index=True,
-                            column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")},
-                        )
-                    else:
-                        status(
-                            "Nenhuma movimentação via Push ainda. Sincronize ou aguarde a próxima movimentação.", "warn"
-                        )
-                else:
-                    with st.expander(
-                        "Colar histórico do Conecta TCU",
-                        expanded=not tcu_proc.get("movements_conecta"),
-                    ):
-                        st.caption(
-                            "Na aba HISTÓRICO do Conecta TCU, selecione e copie as linhas do processo e cole abaixo. "
-                            "Formato esperado por linha: \"DD/MM/AAAA HH:MM:SS - descrição\"."
-                        )
-                        tcu_conecta_texto = st.text_area(
-                            "Colar histórico",
-                            height=150,
-                            key=f"tcu_conecta_paste_{tcu_proc['number']}",
-                            label_visibility="collapsed",
-                        )
-                        if st.button("Importar", key=f"tcu_conecta_import_{tcu_proc['number']}"):
-                            tcu_conecta_novos = importar_historico_conecta_tcu(tcu_proc, tcu_conecta_texto)
-                            if tcu_conecta_novos:
-                                st.success(f"{tcu_conecta_novos} movimentação(ões) nova(s) importada(s).")
-                            else:
-                                st.warning("Nenhuma movimentação nova reconhecida nesse texto.")
-                            st.rerun()
-
-                    tcu_mov_rows_conecta = movimentacoes_tcu_conecta(tcu_proc)
-                    if tcu_mov_rows_conecta:
-                        tcu_mov_rows_conecta_sorted = sorted(
-                            tcu_mov_rows_conecta, key=lambda r: r.get("Data") or date.min, reverse=True
-                        )
-                        st.dataframe(
-                            tcu_mov_rows_conecta_sorted,
-                            use_container_width=True,
-                            hide_index=True,
-                            column_config={"Data": st.column_config.DateColumn("Data", format="DD/MM/YYYY")},
-                        )
-                    else:
-                        status("Nenhuma movimentação do Conecta TCU importada ainda.", "warn")
-
-elif module == "Cadastro":
-    # CNPJ só é monitorado pelo DJe.
-    _alvo_cadastro = "dos processos já existentes" + (" ou dos CNPJs" if conector_ativo("DJe") else "")
-    st.markdown(
-        '<div class="hero"><div>'
-        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
-        '<h1>Cadastro.</h1>'
-        f'<div class="lede">Informe os dados {_alvo_cadastro} que o escritório quer monitorar. '
-        '</div></div>',
-        unsafe_allow_html=True,
-    )
-
-    CADASTRO_SISTEMAS = [s for s in ["DJe", "SEI", "TCU"] if conector_ativo(s)]
-
-    def _on_cadastro_sistema_change() -> None:
-        st.session_state.cadastro_sistema = st.session_state.cadastro_sistema_select
-
-    st.markdown('<div class="eyebrow">Selecionar sistema:</div>', unsafe_allow_html=True)
-    st.session_state.setdefault("cadastro_sistema", None)
-    current_cadastro_sistema = st.session_state.cadastro_sistema if st.session_state.cadastro_sistema in CADASTRO_SISTEMAS else None
-    st.selectbox(
-        "Selecionar sistema",
-        CADASTRO_SISTEMAS,
-        index=CADASTRO_SISTEMAS.index(current_cadastro_sistema) if current_cadastro_sistema else None,
-        placeholder="Selecione o sistema",
-        key="cadastro_sistema_select",
-        on_change=_on_cadastro_sistema_change,
-        label_visibility="collapsed",
-    )
-    cadastro_sistema = current_cadastro_sistema
-
-    if cadastro_sistema == "DJe":
-        cad_tab_cnpj, cad_tab_cnj = st.tabs(["CNPJ", "Processos"])
-
-        with cad_tab_cnj:
-            st.session_state.setdefault("processo_filters", {"orgaos": []})
-
-            processo_toolbar = st.container(key="processo_toolbar")
-            processo_selected_rows: list[int] = []
-            filtered_processes: list[dict] = []
-
-            processo_filters = st.session_state.processo_filters
-            filtered_processes = st.session_state.processes
-            if processo_filters["orgaos"]:
-                filtered_processes = [
-                    p for p in filtered_processes if resolve_orgao_label(p["number"]) in processo_filters["orgaos"]
-                ]
-
-            if not filtered_processes:
-                status("Nenhum processo cadastrado ainda.")
-            else:
-                processo_table_rows = [
-                    {
-                        "Número do processo": p["number"],
-                        "Interessado": p["label"],
-                        "Órgão": resolve_orgao_label(p["number"]),
-                        "Responsável": p.get("responsavel") or "não informado",
-                    }
-                    for p in filtered_processes
-                ]
-                processo_selection = st.dataframe(
-                    estilizar_responsavel(pd.DataFrame(processo_table_rows)),
-                    use_container_width=True,
-                    hide_index=True,
-                    on_select="rerun",
-                    selection_mode="single-row",
-                    key="processo_table",
-                )
-                st.caption("Selecione uma linha para editar ou excluir.")
-                processo_selected_rows = (
-                    processo_selection.get("selection", {}).get("rows", []) if processo_selection else []
-                )
-
-            with processo_toolbar:
-                if st.button(":material/filter_alt:", key="toolbar_filter_processo", help="Filtrar"):
-                    show_process_filter_dialog()
-                if st.button(":material/add:", key="toolbar_add_processo", help="Cadastrar processo"):
-                    show_add_process_dialog()
-                if st.button(
-                    ":material/edit:", key="toolbar_edit_processo", help="Editar processo",
-                    disabled=not processo_selected_rows,
-                ):
-                    p = filtered_processes[processo_selected_rows[0]]
-                    orig_index_by_number = {item["number"]: i for i, item in enumerate(st.session_state.processes)}
-                    show_edit_process_dialog(orig_index_by_number[p["number"]])
-                _sel = filtered_processes[processo_selected_rows[0]] if processo_selected_rows else None
-                _botao_excluir("toolbar_delete_processo", _sel,
-                               f"{_sel['label']} · {_sel['number']}" if _sel else "", "processes", "Processo excluído.")
-
-        with cad_tab_cnpj:
-
-            cnpj_toolbar = st.container(key="cnpj_toolbar")
-            cnpj_selected_rows: list[int] = []
-            filtered_cnpjs = st.session_state.monitored_cnpjs
-
-            if not filtered_cnpjs:
-                status("Nenhum CNPJ cadastrado.", "warn")
-            else:
-                cnpj_table_rows = [
-                    {
-                        "CNPJ": format_cnpj_br(item["cnpj"]),
-                        "Interessado": item.get("interessado") or "não informado",
-                        "Responsável": item.get("responsavel") or "não informado",
-                        "Razão Social": item["label"],
-                    }
-                    for item in filtered_cnpjs
-                ]
-                cnpj_selection = st.dataframe(
-                    estilizar_responsavel(pd.DataFrame(cnpj_table_rows)),
-                    use_container_width=True,
-                    hide_index=True,
-                    on_select="rerun",
-                    selection_mode="single-row",
-                    key="cnpj_table",
-                )
-                st.caption("Selecione uma linha para editar ou excluir.")
-                cnpj_selected_rows = cnpj_selection.get("selection", {}).get("rows", []) if cnpj_selection else []
-
-            with cnpj_toolbar:
-                if st.button(":material/add:", key="toolbar_add_cnpj", help="Cadastrar CNPJ"):
-                    show_add_cnpj_dialog()
-                if st.button(
-                    ":material/edit:", key="toolbar_edit_cnpj", help="Editar CNPJ", disabled=not cnpj_selected_rows,
-                ):
-                    item = filtered_cnpjs[cnpj_selected_rows[0]]
-                    orig_index_by_cnpj = {c["cnpj"]: i for i, c in enumerate(st.session_state.monitored_cnpjs)}
-                    show_edit_cnpj_dialog(orig_index_by_cnpj[item["cnpj"]])
-                _sel = filtered_cnpjs[cnpj_selected_rows[0]] if cnpj_selected_rows else None
-                _botao_excluir("toolbar_delete_cnpj", _sel,
-                               f"{_sel['label']} · {format_cnpj_br(_sel['cnpj'])}" if _sel else "",
-                               "monitored_cnpjs", "CNPJ excluído.")
-
-    elif cadastro_sistema == "SEI":
-        SEI_CAD_TODOS = "Todos os processos"
-        sei_cad_tab_labels = [SEI_CAD_TODOS] + st.session_state.sei_orgaos + ["+"]
-        sei_cad_org_tabs = st.tabs(sei_cad_tab_labels)
-
-        with sei_cad_org_tabs[0]:
-            st.session_state.setdefault("sei_filters_todos", {"formas_acesso": [], "orgaos": []})
-
-            sei_toolbar_todos = st.container(key="sei_toolbar_todos")
-            sei_selected_rows_todos: list[int] = []
-            filtered_processes_todos: list[dict] = []
-
-            sei_filters_todos = st.session_state["sei_filters_todos"]
-            filtered_processes_todos = st.session_state.sei_processes
-            if sei_filters_todos["orgaos"]:
-                filtered_processes_todos = [p for p in filtered_processes_todos if p["org"] in sei_filters_todos["orgaos"]]
-            if sei_filters_todos["formas_acesso"]:
-                filtered_processes_todos = [
-                    p for p in filtered_processes_todos if p.get("forma_acesso") in sei_filters_todos["formas_acesso"]
-                ]
-
-            if not filtered_processes_todos:
-                status("Nenhum processo encontrado.")
-            else:
-                sei_table_rows_todos = [
-                    {
-                        "Número": proc["number"],
-                        "Interessado": proc.get("interessado") or "não informado",
-                        "Órgão": proc["org"],
-                        "Responsável": proc.get("responsavel") or "não informado",
-                        "Abrir": sei_consultar_link(proc),
-                        "Forma de acesso": proc.get("forma_acesso") or "—",
-                        "Status do link": sei_link_status(proc)[0],
-                    }
-                    for proc in filtered_processes_todos
-                ]
-                sei_selection_todos = st.dataframe(
-                    estilizar_responsavel(pd.DataFrame(sei_table_rows_todos)),
-                    use_container_width=True,
-                    hide_index=True,
-                    on_select="rerun",
-                    selection_mode="single-row",
-                    key="sei_table_todos",
-                    column_config={
-                        "Abrir": st.column_config.LinkColumn("Abrir", display_text="Abrir ↗", width="small"),
-                    },
-                )
-                st.caption("Selecione uma linha para editar ou excluir.")
-                sei_selected_rows_todos = sei_selection_todos.get("selection", {}).get("rows", []) if sei_selection_todos else []
-
-            with sei_toolbar_todos:
-                if st.button(":material/filter_alt:", key="toolbar_filter_sei_todos_cad", help="Filtrar"):
-                    show_sei_cadastro_todos_filter_dialog()
-                if st.button(":material/add:", key="toolbar_add_sei_todos_cad", help="Cadastrar processo administrativo"):
-                    show_add_sei_process_dialog()
-                if st.button(
-                    ":material/edit:", key="toolbar_edit_sei_todos_cad", help="Editar processo",
-                    disabled=not sei_selected_rows_todos,
-                ):
-                    proc = filtered_processes_todos[sei_selected_rows_todos[0]]
-                    orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.sei_processes)}
-                    show_edit_sei_process_dialog(orig_index_by_id[id(proc)])
-                _sel = filtered_processes_todos[sei_selected_rows_todos[0]] if sei_selected_rows_todos else None
-                _botao_excluir("toolbar_delete_sei_todos_cad", _sel,
-                               f"{_sel['org']} · {_sel['number']}" if _sel else "", "sei_processes", "Processo excluído.")
-
-        for sei_org_tab, sei_org_name in zip(sei_cad_org_tabs[1:-1], st.session_state.sei_orgaos):
-            with sei_org_tab:
-                org_processes = [p for p in st.session_state.sei_processes if p["org"] == sei_org_name]
-                st.session_state.setdefault(f"sei_filters_{sei_org_name}", {"formas_acesso": []})
-
-                sei_toolbar = st.container(key=f"sei_toolbar_{sei_org_name}")
-                sei_selected_rows: list[int] = []
-                filtered_processes: list[dict] = []
-
-                sei_filters = st.session_state[f"sei_filters_{sei_org_name}"]
-                filtered_processes = org_processes
-                if sei_filters["formas_acesso"]:
-                    filtered_processes = [p for p in filtered_processes if p.get("forma_acesso") in sei_filters["formas_acesso"]]
-
-                if not filtered_processes:
-                    status(f"Nenhum processo encontrado para {sei_org_name}.")
-                else:
-                    sei_table_rows = [
-                        {
-                            "Número": proc["number"],
-                            "Interessado": proc.get("interessado") or "não informado",
-                            "Responsável": proc.get("responsavel") or "não informado",
-                            "Abrir": sei_consultar_link(proc),
-                            "Forma de acesso": proc.get("forma_acesso") or "—",
-                            "Status do link": sei_link_status(proc)[0],
-                        }
-                        for proc in filtered_processes
-                    ]
-                    sei_selection = st.dataframe(
-                        estilizar_responsavel(pd.DataFrame(sei_table_rows)),
-                        use_container_width=True,
-                        hide_index=True,
-                        on_select="rerun",
-                        selection_mode="single-row",
-                        key=f"sei_table_{sei_org_name}",
-                        column_config={
-                            "Abrir": st.column_config.LinkColumn("Abrir", display_text="Abrir ↗", width="small"),
-                        },
-                    )
-                    st.caption("Selecione uma linha para editar ou excluir.")
-                    sei_selected_rows = sei_selection.get("selection", {}).get("rows", []) if sei_selection else []
-
-                with sei_toolbar:
-                    if st.button(":material/filter_alt:", key=f"toolbar_filter_sei_{sei_org_name}", help="Filtrar"):
-                        show_sei_filter_dialog(sei_org_name)
-                    if st.button(":material/add:", key=f"toolbar_add_sei_{sei_org_name}", help="Cadastrar processo administrativo"):
-                        show_add_sei_process_dialog(sei_org_name)
-                    if st.button(
-                        ":material/edit:", key=f"toolbar_edit_sei_{sei_org_name}", help="Editar processo",
-                        disabled=not sei_selected_rows,
-                    ):
-                        proc = filtered_processes[sei_selected_rows[0]]
-                        orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.sei_processes)}
-                        show_edit_sei_process_dialog(orig_index_by_id[id(proc)])
-                    _sel = filtered_processes[sei_selected_rows[0]] if sei_selected_rows else None
-                    _botao_excluir(f"toolbar_delete_sei_{sei_org_name}", _sel,
-                                   f"{_sel['org']} · {_sel['number']}" if _sel else "", "sei_processes",
-                                   "Processo excluído.")
-
-        with sei_cad_org_tabs[-1]:
-            st.markdown('<div class="eyebrow">Adicionar novo órgão</div>', unsafe_allow_html=True)
-            if st.button("Adicionar órgão", key="open_add_sei_orgao_dialog"):
-                show_add_sei_orgao_dialog()
-
-    elif cadastro_sistema == "TCU":
-        st.session_state.setdefault("tcu_filters", {"tipos": []})
-
-        tcu_toolbar = st.container(key="tcu_toolbar")
-        tcu_selected_rows: list[int] = []
-        filtered_tcu_processes: list[dict] = []
-
-        st.link_button(
-            "Acessar Push do TCU ↗",
-            TCU_PUSH_CADASTRO_URL,
-            help=(
-                "Abre o site do TCU para cadastrar o acompanhamento processual (Push) — feito uma vez por "
-                "processo, com login gov.br, apontando para o e-mail conectado em Links e E-mails."
-            ),
-        )
-
-        tcu_filters = st.session_state.tcu_filters
-        filtered_tcu_processes = st.session_state.tcu_processes
-        if tcu_filters["tipos"]:
-            filtered_tcu_processes = [p for p in filtered_tcu_processes if p.get("tipo") in tcu_filters["tipos"]]
-
-        if not filtered_tcu_processes:
-            status("Nenhum processo TCU cadastrado ainda.")
-        else:
-            tcu_table_rows = [
-                {
-                    "Número (TC)": p["number"],
-                    "Interessado": p.get("interessado") or "não informado",
-                    "Responsável": p.get("responsavel") or "não informado",
-                    "Tipo": p.get("tipo") or "—",
-                }
-                for p in filtered_tcu_processes
-            ]
-            tcu_selection = st.dataframe(
-                estilizar_responsavel(pd.DataFrame(tcu_table_rows)),
-                use_container_width=True,
-                hide_index=True,
-                on_select="rerun",
-                selection_mode="single-row",
-                key="tcu_table",
-            )
-            st.caption("Selecione uma linha para editar ou excluir.")
-            tcu_selected_rows = tcu_selection.get("selection", {}).get("rows", []) if tcu_selection else []
-
-        with tcu_toolbar:
-            if st.button(":material/filter_alt:", key="toolbar_filter_tcu", help="Filtrar"):
-                show_tcu_filter_dialog()
-            if st.button(":material/add:", key="toolbar_add_tcu", help="Cadastrar processo TCU"):
-                show_add_tcu_process_dialog()
-            if st.button(
-                ":material/edit:", key="toolbar_edit_tcu", help="Editar processo", disabled=not tcu_selected_rows,
-            ):
-                proc = filtered_tcu_processes[tcu_selected_rows[0]]
-                orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.tcu_processes)}
-                show_edit_tcu_process_dialog(orig_index_by_id[id(proc)])
-            _sel = filtered_tcu_processes[tcu_selected_rows[0]] if tcu_selected_rows else None
-            _botao_excluir("toolbar_delete_tcu", _sel, f"Processo {_sel['number']}" if _sel else "",
-                           "tcu_processes", "Processo excluído.")
+elif module == PROCESSOS_CNPJ:
+    render_processos_e_cnpj()
 
 elif module == "Links e E-mails":
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
-        '<h1>Links e E-mails.</h1>'
+        '<h1>Links e E-mails</h1>'
         '<div class="lede">Links de acesso, prazos de validade e pedidos de renovação.</div>'
         '</div></div>',
         unsafe_allow_html=True,
     )
 
-    st.markdown('<div class="eyebrow">PROVEDOR DE E-MAIL</div>', unsafe_allow_html=True)
-    st.caption("Conecte-se ao seu provedor de e-mail para permitir o envio de e-mails automáticos para o "
-               "vencimento de links e credenciais.")
-    _secao_conta_google()
+    secao = menu_de_secoes("le_secao", LE_SECOES)
 
-    st.session_state.setdefault("cred_filters", {"orgaos": []})
+    if secao == LE_SECOES[0]:
 
-    st.markdown('<div class="eyebrow">LINKS CADASTRADOS</div>', unsafe_allow_html=True)
+        alertas_link = collect_link_alerts()
+        titulo_col, pedido_col = st.columns([3, 1.2], vertical_alignment="bottom")
+        with titulo_col:
+            st.markdown('<div class="eyebrow">LINKS CADASTRADOS</div>', unsafe_allow_html=True)
+        with pedido_col:
+            st.caption("Prepara o e-mail ao órgão pedindo a renovação dos links vencidos ou perto de vencer."
+                       if alertas_link else "Nenhum link vencendo agora: escolha qual renovar e peça ao órgão.")
+            if st.button(":material/forward_to_inbox: Solicitar novos links", key="abrir_solicitar_link",
+                         use_container_width=True,
+                         disabled=not any(item.get("link") for item in st.session_state.credenciais)):
+                show_solicitar_link_dialog(escolher=not alertas_link)
 
-    # Container declarado aqui, mas preenchido só depois da tabela (abaixo), para o lápis
-    # de editar já nascer sabendo qual linha está selecionada.
-    cred_toolbar = st.container(key="cred_toolbar")
-    cred_selected_rows: list[int] = []
-    filtered_creds: list[tuple[int, dict]] = []
+        # Container declarado aqui, mas preenchido só depois da tabela (abaixo), para o lápis
+        # de editar já nascer sabendo qual linha está selecionada.
+        cred_toolbar = st.container(key="cred_toolbar")
+        cred_selected_rows: list[int] = []
+        filtered_creds: list[tuple[int, dict]] = []
+        cred_campos = [
+            ("orgaos", "Órgão", opcoes_de(st.session_state.credenciais, lambda item: item["org"]), True),
+            ("status", "Status do link", CATEGORIAS_DO_LINK, True),
+        ]
 
-    if not st.session_state.credenciais:
-        status("Nenhuma credencial cadastrada ainda.", "warn")
-    else:
-        cred_filters = st.session_state.cred_filters
-        filtered_creds = list(enumerate(st.session_state.credenciais))
-        if cred_filters["orgaos"]:
-            filtered_creds = [(idx, item) for idx, item in filtered_creds if item["org"] in cred_filters["orgaos"]]
-
-        if not filtered_creds:
-            status("Nenhuma credencial encontrada para os filtros selecionados.", "warn")
+        if not st.session_state.credenciais:
+            status("Nenhuma credencial cadastrada ainda.", "warn")
         else:
-            cred_table_rows = [
-                {
-                    "Identificador": item.get("nome") or "—",
-                    "Órgão": item["org"],
-                    "Processo vinculado": item.get("processo") or "Geral",
-                    "Link": item.get("link") or None,
-                    "Validade": item["validade"].strftime("%d/%m/%Y") if item.get("validade") else "—",
-                    "Status": credencial_status(item.get("validade"))[0],
-                    "E-mail remetente": ", ".join(item.get("emails") or []) or "—",
-                }
-                for _, item in filtered_creds
-            ]
-            cred_selection = st.dataframe(
-                cred_table_rows,
-                use_container_width=True,
-                hide_index=True,
-                on_select="rerun",
-                selection_mode="single-row",
-                key="cred_table",
-                column_config={"Link": st.column_config.LinkColumn("Link", display_text="Abrir ↗")},
-            )
-            cred_selected_rows = cred_selection.get("selection", {}).get("rows", []) if cred_selection else []
+            filtered_creds = monitorados.filtrar(
+                enumerate(st.session_state.credenciais), st.session_state.get("cred_filters"),
+                {"orgaos": lambda par: par[1]["org"], "status": lambda par: categoria_do_link(par[1])})
 
-    with cred_toolbar:
-        if st.button(":material/filter_alt:", key="toolbar_filter_cred", help="Filtrar"):
-            show_cred_filter_dialog()
-        if st.button(":material/add:", key="toolbar_add_cred", help="Cadastrar link de acesso"):
-            show_add_credencial_dialog()
-        if st.button(
-            ":material/edit:", key="toolbar_edit_cred", help="Editar credencial e e-mail remetente",
-            disabled=not cred_selected_rows,
-        ):
-            show_edit_credencial_dialog(filtered_creds[cred_selected_rows[0]][0])
-        _sel = filtered_creds[cred_selected_rows[0]][1] if cred_selected_rows else None
-        _botao_excluir("toolbar_delete_cred", _sel,
-                       (_sel.get("nome") or f"{_sel['org']} · {_sel.get('processo') or 'Geral'}") if _sel else "",
-                       "credenciais", "Link excluído.")
+            if not filtered_creds:
+                status("Nenhuma credencial encontrada para os filtros selecionados.", "warn")
+            else:
+                cred_table_rows = [
+                    {
+                        "Identificador": item.get("nome") or "—",
+                        "Órgão": item["org"],
+                        "Processo vinculado": item.get("processo") or "Geral",
+                        "Link": item.get("link") or None,
+                        "Validade": item["validade"].strftime("%d/%m/%Y") if item.get("validade") else "—",
+                        "Status": credencial_status(item.get("validade"))[0],
+                        "E-mail remetente": ", ".join(item.get("emails") or []) or "—",
+                    }
+                    for _, item in filtered_creds
+                ]
+                cred_selection = st.dataframe(
+                    cred_table_rows,
+                    use_container_width=True,
+                    hide_index=True,
+                    on_select="rerun",
+                    selection_mode="single-row",
+                    key="cred_table",
+                    column_config={"Link": st.column_config.LinkColumn("Link", display_text="Abrir ↗")},
+                )
+                cred_selected_rows = cred_selection.get("selection", {}).get("rows", []) if cred_selection else []
+            legenda_de_filtros("cred_filters", cred_campos, len(filtered_creds), len(st.session_state.credenciais))
 
-    st.markdown('<div class="eyebrow">PEDIDO DE NOVO LINK</div>', unsafe_allow_html=True)
-    if st.button(":material/forward_to_inbox: Solicitar novo link", key="abrir_solicitar_link",
-                 disabled=not any(item.get("link") for item in st.session_state.credenciais)):
-        show_solicitar_link_dialog(escolher=True)
+        with cred_toolbar:
+            botao_de_filtro("toolbar_filter_cred", show_filtrar_links_dialog, "cred_filters", cred_campos)
+            if st.button(":material/add:", key="toolbar_add_cred", help="Cadastrar link de acesso"):
+                show_add_credencial_dialog()
+            if st.button(
+                ":material/edit:", key="toolbar_edit_cred", help="Editar credencial e e-mail remetente",
+                disabled=not cred_selected_rows,
+            ):
+                show_edit_credencial_dialog(filtered_creds[cred_selected_rows[0]][0])
+            _sel = filtered_creds[cred_selected_rows[0]][1] if cred_selected_rows else None
+            _botao_excluir("toolbar_delete_cred", _sel,
+                           (_sel.get("nome") or f"{_sel['org']} · {_sel.get('processo') or 'Geral'}") if _sel else "",
+                           "credenciais", "Link excluído.")
+    else:
+        st.markdown('<div class="eyebrow">E-MAILS PADRÃO</div>', unsafe_allow_html=True)
+        st.caption("Crie um e-mail para cada cliente ou órgão. Na hora de enviar, você escolhe um da lista.")
+        modelos_tab_link, modelos_tab_mov = st.tabs(["Pedido de link", "Aviso de movimentações"])
+        with modelos_tab_link:
+            render_modelos_email("modelos_link")
+        with modelos_tab_mov:
+            render_modelos_email("modelos_movimentacao")
 
-    st.markdown('<div class="eyebrow">E-MAILS PADRÃO</div>', unsafe_allow_html=True)
-    st.caption("Crie um e-mail para cada cliente ou órgão. Na hora de enviar, você escolhe um da lista.")
-    modelos_tab_link, modelos_tab_mov = st.tabs(["Pedido de link", "Aviso de movimentações"])
-    with modelos_tab_link:
-        render_modelos_email("modelos_link")
-    with modelos_tab_mov:
-        render_modelos_email("modelos_movimentacao")
+        st.markdown('<div class="eyebrow">CONTA PARA ENVIO AUTOMÁTICO</div>', unsafe_allow_html=True)
+        st.caption("Conecte a conta Google do escritório para que os pedidos de renovação saiam sozinhos, "
+                   "pela sua própria conta. A conta Microsoft vem em breve.")
+        _secao_conta_google()
 
 elif module == "Autenticações":
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
-        '<h1>Autenticações.</h1>'
+        '<h1>Autenticações</h1>'
         '<div class="lede">A conta de e-mail que envia os pedidos de novos links de acesso.</div>'
         '</div></div>',
         unsafe_allow_html=True,
@@ -5109,7 +5385,7 @@ elif module == "Ajuda":
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
-        '<h1>Ajuda.</h1>'
+        '<h1>Ajuda</h1>'
         '<div class="lede">Veja cada tarefa passo a passo ou consulte o guia de cada ferramenta.</div>'
         '</div></div>',
         unsafe_allow_html=True,
@@ -5124,7 +5400,7 @@ elif module == "Configurações":
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
-        '<h1>Configurações.</h1>'
+        '<h1>Configurações</h1>'
         '<div class="lede">A sua conta, os dados do escritório, os alertas e a aparência.</div>'
         '</div></div>',
         unsafe_allow_html=True,

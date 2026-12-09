@@ -1,0 +1,72 @@
+/* Cores e fontes do DESIGN.md (identidade.py). Sem fontes remotas: Newsreader e Inter se estiverem instaladas. */
+:root {
+  --chumbo: #2F342F;
+  --papel: #F7F2EA;
+  --papel-claro: #FCFAF5;
+  --destaque: #5E6B43;
+  --destaque-escuro: #46512F;
+  --destaque-claro: #ECEEDF;
+  --linha: #E4DED3;
+  --alerta: #C26B55;
+  --serifa: "Newsreader", Georgia, serif;
+  --sans: "Inter", system-ui, sans-serif;
+}
+
+body {
+  width: 320px;
+  margin: 0;
+  background: var(--papel);
+  color: var(--chumbo);
+  font: 300 14px/1.42 var(--sans);
+}
+
+header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 14px 16px 10px;
+  border-bottom: 1px solid var(--linha);
+}
+
+.marca { font: 300 22px var(--serifa); }
+.rotulo { font: italic 500 14px var(--serifa); color: var(--destaque); }
+
+main { padding: 14px 16px 16px; }
+
+.processo { font: 300 20px/1.2 var(--serifa); margin: 0 0 2px; }
+.orgao { margin: 0 0 12px; color: #4B4138; }
+
+.ultimo {
+  background: var(--papel-claro);
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  padding: 10px 12px;
+  margin: 0 0 14px;
+}
+.ultimo small {
+  display: block;
+  font-size: 11px;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--destaque);
+  margin-bottom: 4px;
+}
+
+button {
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--destaque);
+  color: var(--papel-claro);
+  font: 400 12.5px var(--sans);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+button:hover { background: var(--destaque-escuro); }
+button:focus-visible { outline: 3px solid var(--destaque-claro); }
+
+.aviso { margin: 0; }
+.aviso.erro { color: var(--alerta); }
+.ok { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--destaque-claro); }

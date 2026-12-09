@@ -11,7 +11,7 @@ def test_cenas_sao_validas():
         for tarefa in tutorial["tarefas"]:
             grupos = ElementTree.fromstring(f"<svg>{tarefa['svg']}</svg>").findall("g")
             ultimo_momento = 2 * len(tarefa["passos"]) - 1
-            assert tarefa["passos"] and tarefa["destino"] in DESTINOS
+            assert tarefa["passos"] and tarefa["destino"].split(" › ")[0] in DESTINOS  # "Página › parte"
             assert all(int(g.get("data-de")) <= ultimo_momento for g in grupos), tarefa["titulo"]
 
 
