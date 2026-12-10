@@ -64,9 +64,56 @@ button {
   text-transform: uppercase;
   cursor: pointer;
 }
-button:hover { background: var(--destaque-escuro); }
+button:hover:not(:disabled) { background: var(--destaque-escuro); }
 button:focus-visible { outline: 3px solid var(--destaque-claro); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+button + button { margin-top: 8px; }
+
+/* Copiar e Voltar: a alternativa, abaixo do botão principal. */
+button.secundario { background: transparent; color: var(--destaque); border: 1px solid var(--linha); }
+button.secundario:hover:not(:disabled) { background: var(--papel-claro); }
+
+button.link {
+  width: auto;
+  padding: 0;
+  background: none;
+  color: var(--destaque);
+  font: 400 12px var(--sans);
+  letter-spacing: 0;
+  text-transform: none;
+  text-decoration: underline;
+}
+button.link:hover:not(:disabled) { background: none; color: var(--destaque-escuro); }
+
+textarea {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  background: var(--papel-claro);
+  color: var(--chumbo);
+  font: 400 12px/1.4 ui-monospace, monospace;
+  resize: none;
+  word-break: break-all;
+}
+textarea:focus { outline: 2px solid var(--destaque-claro); border-color: var(--destaque); }
+
+footer:not(:empty) {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--linha);
+  font-size: 12px;
+  color: #4B4138;
+}
 
 .aviso { margin: 0; }
+.aviso:empty { display: none; }
+main .aviso { margin-top: 10px; }
+main > .aviso:first-child { margin-top: 0; }
 .aviso.erro { color: var(--alerta); }
 .ok { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--destaque-claro); }

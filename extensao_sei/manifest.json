@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "gestorjus · Captura do SEI",
-  "version": "1.0.0",
-  "description": "Copia a Lista de Andamentos de um processo aberto no SEI para colar no gestorjus.",
+  "version": "1.1.0",
+  "description": "Envia ao gestorjus, com um clique, a Lista de Andamentos de um processo aberto no SEI.",
   "icons": {
     "16": "icones/icone-16.png",
     "32": "icones/icone-32.png",
@@ -11,10 +11,11 @@
   },
   "permissions": [
     "activeTab",
-    "scripting"
+    "scripting",
+    "storage"
   ],
   "action": {
-    "default_title": "Capturar andamentos do SEI",
+    "default_title": "Enviar andamentos do SEI ao gestorjus",
     "default_icon": {
       "16": "icones/icone-16.png",
       "32": "icones/icone-32.png",

@@ -360,28 +360,29 @@ def _atualizar() -> _Cena:
     c.passo("Ao lado de **Movimentações**, clique em **Abrir tabela**. Na janela ficam as recentes e a consulta "
             "para atualizar.", _X + 158, 217)
     _janela_processo(c, "Atualizar movimentações")
-    c.por("janela", _botao(232, 72, 340, "Consultar no SEI", True), _caixa(232, 106, 340, 64),
-          _botao(232, 178, 90, "Importar", True), atraso=.2)
+    c.por("janela", _botao(232, 72, 340, "Consultar no SEI", True),
+          _caixa(232, 106, 340, 26) + _texto(244, 123, "› Colar andamentos do SEI (sem a extensão)", "rt"), atraso=.2)
     c.passo("Na janela, clique em **Consultar no SEI**. O SEI abre em outra aba.", 402, 84)
     c.por("sei", '<rect class="f veu" width="640" height="384"/>' + _caixa(60, 44, 520, 250, "folha")
-          + _caixa(60, 44, 520, 24, "creme") + _texto(74, 60, "sei.orgao.gov.br", "rt"),
+          + _caixa(60, 44, 520, 24, "creme") + _texto(74, 60, "sei.orgao.gov.br", "rt")
+          + _caixa(552, 48, 16, 16, "oliva"),
           _texto(82, 100, "Lista de Andamentos", "h2"))
     for i, colunas in enumerate(_ANDAMENTOS):
         y = 118 + 32 * i
         c.por("sei", _caixa(82, y, 476, 28) + "".join(
             _texto(x, y + 18, t) for x, t in zip((96, 210, 300), colunas)), atraso=.4 + .15 * i)
-    c.passo("No SEI, selecione as linhas da **Lista de Andamentos** e copie (Ctrl + C).", 540, 206, espera=1.5)
-    c.por("sei", '<rect class="f marca-texto" x="82" y="118" width="476" height="92"/>',
-          _caixa(270, 232, 100, 28, "oliva") + _texto(320, 250, "Ctrl + C", "bt claro"))
-    c.passo("De volta ao gestorjus, cole na janela, em **Colar andamentos do SEI** (Ctrl + V).", 402, 138)
+    c.passo("No SEI, clique no ícone do **gestorjus**, no canto do Chrome.", 560, 56, espera=1.5)
+    c.por("sei", _caixa(392, 72, 180, 96, "folha") + _texto(406, 96, "gestorjus", "h2")
+          + _texto(406, 116, f"Processo {PROCESSO}", "rt") + _botao(406, 130, 152, "Enviar ao gestorjus", True))
+    c.passo("Clique em **Enviar ao gestorjus**. Na primeira vez, cole o código de Configurações › Extensão do SEI.",
+            482, 142)
     c.tirar("sei")
-    for i, colunas in enumerate(_ANDAMENTOS):
-        c.por("janela", _texto(244, 123 + 13 * i, "   ".join(colunas), "digita"), atraso=.3 + .3 * i)
-    c.passo("Clique em **Importar**. O histórico fica organizado no gestorjus.", 277, 190)
     for i, (data, unidade, descricao) in enumerate(_ANDAMENTOS):
-        c.por("janela", _caixa(232, 212 + 26 * i, 340, 24) + "".join(
-            _texto(x, 228 + 26 * i, t) for x, t in zip((244, 318, 372), (data, unidade, descricao))),
-            atraso=.2 + .2 * i)
+        c.por("janela", _caixa(232, 146 + 26 * i, 340, 24) + "".join(
+            _texto(x, 162 + 26 * i, t) for x, t in zip((244, 318, 372), (data, unidade, descricao))),
+            atraso=.6 + .2 * i)
+    c.passo("Em até 30 segundos os andamentos chegam sozinhos. Sem a extensão, copie a lista no SEI e cole em "
+            "**Colar andamentos do SEI**.", 402, 119)
     return c
 
 

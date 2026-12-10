@@ -1,7 +1,8 @@
 """Acesso ao banco de dados (Postgres no Supabase).
 
-O banco é acessado só pelo servidor, via DATABASE_URL — o navegador nunca fala com ele, e a
-Data API do Supabase fica desligada. Por usar Postgres padrão, trocar de hospedagem (ou de
+O banco é acessado só pelo servidor, via DATABASE_URL — o navegador nunca fala com ele. A única
+exceção é a extensão do SEI: a Data API do Supabase expõe só o esquema `extensao`, com as duas
+funções que recebem os andamentos (migração 0007); as tabelas continuam fechadas. Por usar Postgres padrão, trocar de hospedagem (ou de
 provedor de banco) é só apontar a DATABASE_URL para outro lugar.
 """
 

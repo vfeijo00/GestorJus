@@ -13,7 +13,7 @@ import urllib.parse
 import uuid
 import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from email.mime.text import MIMEText
 from pathlib import Path
 from typing import Callable, Optional
@@ -64,6 +64,7 @@ CONECTOR_DESATIVADO_MSG = "Conector desativado nesta versão."
 
 from gestorjus import identidade  # noqa: E402
 from gestorjus.dados import autenticacao, db, persistencia  # noqa: E402
+from gestorjus.dados.config import ler_config  # noqa: E402
 from gestorjus.integracoes import gmail_oauth  # noqa: E402
 from gestorjus.integracoes.comunica_client import ComunicaClient, ComunicaError  # noqa: E402
 from gestorjus.integracoes.datajud_client import (  # noqa: E402
@@ -71,7 +72,8 @@ from gestorjus.integracoes.datajud_client import (  # noqa: E402
 )
 from gestorjus.paginas import ajuda, telas_acesso, tutoriais  # noqa: E402
 from gestorjus.regras import (  # noqa: E402
-    andamentos_sei, documentos, exportacao, extrato_pdf, modelos_email, monitorados, novidades, onboarding,
+    andamentos_sei, capturas_sei, documentos, exportacao, extrato_pdf, modelos_email, monitorados, novidades,
+    onboarding,
 )
 
 logger = logging.getLogger(__name__)
@@ -103,7 +105,15 @@ def _com_salvamento(func: Callable) -> Callable:
 
 
 def dialogo(*args, **kwargs) -> Callable:
-    return lambda func: st.dialog(*args, **kwargs)(_com_salvamento(func))
+    def decorar(func: Callable) -> Callable:
+        @functools.wraps(func)
+        def marcado(*a, **k):
+            # Uma janela aberta some com st.rerun(scope="app"): quem recarrega o app inteiro sozinho
+            # (a captura do SEI) espera a janela fechar.
+            st.session_state["_dialogo_aberto"] = True
+            return func(*a, **k)
+        return st.dialog(*args, **kwargs)(_com_salvamento(marcado))
+    return decorar
 
 
 def fragmento(func: Callable) -> Callable:
@@ -112,6 +122,7 @@ def fragmento(func: Callable) -> Callable:
 
 st.set_page_config(page_title="gestorjus", page_icon=identidade.simbolo_uri(), layout="wide",
                    initial_sidebar_state="expanded")
+st.session_state["_dialogo_aberto"] = False  # execução inteira do app: janelas abertas antes já fecharam
 
 st.markdown(
     """
@@ -238,14 +249,39 @@ st.markdown(
         position:fixed !important; top:calc(1.3rem + 35px); right:2rem; width:340px; gap:0 !important;
         z-index:70; background:var(--surface); border:1px solid var(--line-strong);
     }
-    .alertas { max-height:380px; overflow-y:auto; padding:.4rem 1.1rem 1rem; }
+    .alertas { max-height:240px; overflow-y:auto; padding:.4rem 1.1rem 1rem; }
+    /* Últimas atualizações: em cima, com rolagem própria; o título fica parado. */
+    .alertas-secao { border-bottom:1px solid var(--line-strong); }
+    .alertas-secao h4 { margin:0; padding:.9rem 1.1rem .2rem; font:italic 500 16px/1.2 var(--gj-serifa); color:var(--teal); }
+    /* Dois cards à vista (todos com a mesma altura); os outros, na rolagem, parando sempre num card. */
+    .alertas.atualizacoes { max-height:96px; padding:0 1.1rem; margin-bottom:.6rem; scroll-snap-type:y mandatory; }
+    .alertas.atualizacoes div { height:48px; box-sizing:border-box; padding:.35rem 0; scroll-snap-align:start; }
+    .alertas.atualizacoes div p { display:flex; flex-direction:column; gap:.05rem; margin:0; min-width:0; }
+    .alertas.atualizacoes div b { font:500 12.5px/1.3 var(--gj-sans); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .alertas.atualizacoes div small { color:var(--muted); font:400 11px/1.3 var(--gj-sans); overflow:hidden;
+        text-overflow:ellipsis; white-space:nowrap; }
+    .alertas.atualizacoes span { font-size:11px; }
+    .alertas div.nova::before { background:var(--teal); }
+    .alertas div.conferida::before { background:var(--line-strong); }
+    .alertas .vazio { margin:.4rem 0 0; color:var(--muted); font:400 13px/1.4 var(--gj-sans); }
     .alertas h4 { margin:.8rem 0 .2rem; padding:0; font:italic 500 16px/1.2 var(--gj-serifa); color:var(--teal); }
     .alertas div { display:flex; align-items:center; gap:.7rem; padding:.55rem 0; border-top:1px solid var(--line);
         font:400 13.5px/1.3 var(--gj-sans); color:var(--ink); }
     .alertas div::before { content:""; flex:none; width:7px; height:7px; background:var(--yellow); }
     .alertas div.vencido::before { background:var(--coral); }
     .alertas span { margin-left:auto; color:var(--muted); font-size:12.5px; white-space:nowrap; }
-    div[class*="st-key-alerts_panel_footer"] { padding:.9rem 1.1rem; border-top:1px solid var(--line); }
+    /* Rodapé do balão: um link discreto, não um botão cheio. */
+    div[class*="st-key-alerts_panel_footer"] { padding:.45rem 1.1rem .6rem; border-top:1px solid var(--line); }
+    div[class*="st-key-alerts_panel_footer"] button {
+        min-height:0; height:auto; padding:.2rem 0; border:0 !important; background:transparent !important;
+        box-shadow:none; color:var(--teal);
+    }
+    div[class*="st-key-alerts_panel_footer"] button p {
+        font:500 12px/1.3 var(--gj-sans) !important; letter-spacing:0 !important; text-transform:none !important;
+        color:inherit !important;
+    }
+    div[class*="st-key-alerts_panel_footer"] button span[data-testid="stIconMaterial"] { font-size:15px !important; color:inherit !important; }
+    div[class*="st-key-alerts_panel_footer"] button:hover { color:var(--teal-dark); text-decoration:underline; transform:none; }
 
     /* Compact send-options row below each (collapsed) process card in "Solicitar novo link" */
     div[class*="st-key-solicitar_send_options_"] { margin:0 0 .5rem; }
@@ -989,6 +1025,15 @@ def sei_consultar_link(proc: dict) -> str | None:
     return (find_credencial_for_processo(proc["number"]) or {}).get("link")
 
 
+def link_do_processo(kind: str, item: dict) -> str | None:
+    """Onde abrir o processo no sistema de origem: o mesmo endereço do botão Consultar da janela."""
+    if kind == "SEI":
+        return sei_consultar_link(item)
+    if kind == "TCU":
+        return item.get("conecta_url") or tcu_conecta_url(item["number"])
+    return item.get("link") or None
+
+
 def credencial_alert_category(item: dict) -> str | None:
     """Retorna 'Vencido', 'Em vencimento' (dentro do prazo configurado em Configurações) ou None
     para uma credencial/link."""
@@ -1703,31 +1748,71 @@ def show_solicitar_link_dialog(escolher: bool = False) -> None:
             st.error("Falha ao enviar: " + "; ".join(falhas))
 
 
+def _quando_curto(momento: datetime) -> str:
+    dias = (date.today() - momento.date()).days
+    if dias <= 0:
+        return f"hoje, {momento:%H:%M}"
+    if dias == 1:
+        return f"ontem, {momento:%H:%M}"
+    return f"há {dias} dias" if dias < 7 else f"{momento:%d/%m/%Y}"
+
+
+def _html_atualizacoes(atualizacoes: list[dict]) -> str:
+    """A lista de cima do balão: os últimos itens consultados, com o que a consulta trouxe."""
+    cartoes = []
+    for desc in atualizacoes:
+        novas = novas_na_ultima_consulta(desc)
+        detalhe = [cabecalho_do_item(desc)]
+        if novas:
+            detalhe.append(f"{novas} movimentaç{'ões novas' if novas != 1 else 'ão nova'}")
+        elif novas == 0:
+            detalhe.append("nada novo")
+        cartoes.append(
+            f'<div class="{"nova" if novas else "conferida"}"><p><b>{html.escape(desc["titulo"])}</b>'
+            f'<small>{html.escape(" · ".join(p for p in detalhe if p))}</small></p>'
+            f'<span>{_quando_curto(desc["ultima_consulta"])}</span></div>'
+        )
+    corpo = "".join(cartoes) or '<p class="vazio">Nenhum processo consultado ainda.</p>'
+    return f'<div class="alertas-secao"><h4>Últimas atualizações</h4><div class="alertas atualizacoes">{corpo}</div></div>'
+
+
+_BALAO_ABERTO = "_balao_notificacoes_aberto"
+
+
 @fragmento
 def render_alerts_panel() -> None:
     """Sino independente, fixo no canto superior direito; o balão de notificações só
     aparece (sobreposto, sem alterar o layout da página) enquanto estiver expandido.
     Roda como fragment para que abrir/fechar o balão não recarregue o resto da página."""
     alerts = collect_link_alerts()
-    if not alerts:
+    atualizacoes = ultimas_atualizacoes()
+    if not (alerts or atualizacoes):
         return
 
-    expanded = st.session_state.get("notifications_enabled", True)
+    # Aberto ou fechado vale só nesta sessão: o app sempre abre com o balão fechado.
+    expanded = st.session_state.get(_BALAO_ABERTO, False)
+
+    def alternar() -> None:
+        # Callback, e não st.rerun(scope="fragment"): o clique pode chegar numa execução do app
+        # inteiro (por exemplo, junto com a recarga da captura do SEI), onde esse rerun não vale.
+        st.session_state[_BALAO_ABERTO] = not expanded
 
     with st.container(key="alerts_bell_button"):
-        if st.button(
-            f":material/notifications: {len(alerts)}",
+        st.button(
+            f":material/notifications: {len(alerts)}" if alerts else ":material/notifications:",
             key="toggle_notifications_button",
             type="primary" if expanded else "secondary",
             help="Fechar avisos" if expanded else "Ver avisos",
-        ):
-            st.session_state.notifications_enabled = not expanded
-            st.rerun(scope="fragment")
+            on_click=alternar,
+        )
 
     if not expanded:
         return
 
     with st.container(key="global_alerts_panel"):
+        st.html(_html_atualizacoes(atualizacoes))
+        if not alerts:
+            return
         partes = []
         for titulo, categoria, classe in (("Links vencidos", "Vencido", "vencido"), ("Links a vencer", "Em vencimento", "")):
             do_grupo = sorted((a for a in alerts if a["categoria"] == categoria), key=lambda a: a["dias"])
@@ -1740,7 +1825,7 @@ def render_alerts_panel() -> None:
                               f"<span>{prazo}</span></div>")
         st.html(f'<div class="alertas">{"".join(partes)}</div>')
         with st.container(key="alerts_panel_footer"):
-            if st.button("Solicitar novo link", key="alertas_solicitar_link", use_container_width=True):
+            if st.button(":material/forward_to_inbox: Solicitar novo link", key="alertas_solicitar_link"):
                 show_solicitar_link_dialog()
 
 
@@ -2069,9 +2154,11 @@ CONSULTAR_EM = {
 
 SEI_AJUDA = {
     "atualizar": "**Consultar** abre o processo no SEI do órgão, pelo link de acesso cadastrado ou pelo portal de "
-                 "consulta pública. Lá, copie a Lista de Andamentos (à mão ou pela extensão de captura), volte, abra "
-                 "**Atualizar movimentações**, cole e clique em **Importar**. Cada órgão publica no próprio SEI, por "
-                 "isso as movimentações são trazidas para cá assim.",
+                 "consulta pública. Lá, clique no ícone do gestorjus no Chrome e em **Enviar ao gestorjus**: os "
+                 "andamentos chegam aqui sozinhos, em até 30 segundos (a extensão se instala e se conecta em "
+                 "Configurações › Extensão do SEI). Sem a extensão, copie a Lista de Andamentos, volte, cole em "
+                 "**Colar andamentos do SEI** e clique em **Importar**. Cada órgão publica no próprio SEI, por isso "
+                 "as movimentações são trazidas para cá assim.",
     "informar": "Escolha um e-mail padrão de movimentações: o texto já vem com as últimas movimentações do processo. "
                 "Confira para quem vai, ajuste a mensagem se quiser e envie.",
 }
@@ -2225,8 +2312,9 @@ def show_movimentacoes_dialog(
 
 
 def _colar_andamentos_sei(processo: dict, chave: str) -> None:
-    """Cola os andamentos copiados do SEI (à mão ou pela extensão) e guarda os novos no processo."""
-    st.caption("Abra o processo no SEI, copie as linhas da Lista de Andamentos e cole aqui.")
+    """Cola os andamentos copiados do SEI (à mão ou pelo Copiar da extensão) e guarda os novos no processo."""
+    st.caption("Abra o processo no SEI, copie as linhas da Lista de Andamentos (ou clique em **Copiar**, na "
+               "extensão) e cole aqui.")
     texto = st.text_area("Andamentos", height=130, key=f"sei_colar_{chave}", label_visibility="collapsed",
                          placeholder="01/12/2026 10:30   UNIDADE   Processo recebido na unidade")
     if st.button("Importar", key=f"sei_importar_{chave}", type="primary"):
@@ -2243,7 +2331,12 @@ def _colar_andamentos_sei(processo: dict, chave: str) -> None:
 
 
 def _quadro_colar_andamentos_sei(processo: dict) -> None:
-    with st.expander("Colar andamentos do SEI", expanded=not processo.get("movements")):
+    # O caminho principal é a extensão, que manda os andamentos sozinha; colar fica como alternativa.
+    status("<b>Mais fácil:</b> abra o processo no SEI, clique no ícone do gestorjus no Chrome e em "
+           "<b>Enviar ao gestorjus</b>. Os andamentos chegam aqui sozinhos, em até "
+           f"{capturas_sei.INTERVALO_SEGUNDOS} segundos. Para instalar e conectar a extensão, vá em "
+           "<b>Configurações › Extensão do SEI</b>.", "ok")
+    with st.expander("Colar andamentos do SEI", expanded=False):
         _colar_andamentos_sei(processo, f"janela_{processo['org']}_{processo['number']}")
 
 
@@ -2620,8 +2713,6 @@ if "email_sender_config" not in st.session_state:
     st.session_state.email_sender_config = {
         "oauth_account": None,  # credenciais OAuth (JSON) depois de conectar a conta Google
     }
-if "notifications_enabled" not in st.session_state:
-    st.session_state.notifications_enabled = True
 if "alerta_vencimento_dias" not in st.session_state:
     st.session_state.alerta_vencimento_dias = 10
 if "prazo_sem_consulta_dias" not in st.session_state:
@@ -3615,9 +3706,159 @@ def _config_aparencia() -> None:
         key="pp_mostrar_config", help="A lista some sozinha quando todos os passos estiverem feitos.")
 
 
+# ---------------------------------------------------------------------------
+# Captura do SEI: a extensão do Chrome manda os andamentos para a caixa de entrada do escritório
+# (capturas_sei.py) e o app os importa sozinho, a cada 30 s, no processo de mesmo número.
+# ---------------------------------------------------------------------------
+
+_AVISOS_CAPTURA = "_avisos_captura_sei"  # avisos guardados para depois do st.rerun(scope="app")
+
+
+def _plural_andamentos(n: int) -> str:
+    return f"{n} andamento{'s' if n != 1 else ''} novo{'s' if n != 1 else ''}"
+
+
+def _importar_capturas_sei() -> list[str]:
+    """Importa o que chegou da extensão e devolve os avisos. Capturas de um processo que não está
+    cadastrado ficam esperando: entram sozinhas quando ele for cadastrado (ou são descartadas em
+    Configurações › Extensão do SEI)."""
+    escritorio_id = st.session_state["_perfil"]["escritorio_id"]
+    desde = st.session_state.setdefault("_capturas_desde", datetime.now(timezone.utc))
+    try:
+        capturas = capturas_sei.buscar_capturas(escritorio_id, desde, excluir=st.session_state.get("_capturas_vistas"))
+    except Exception:
+        logger.warning("Não foi possível ler as capturas do SEI.", exc_info=True)
+        return []
+    vistas = st.session_state.setdefault("_capturas_vistas", set())
+    avisadas = st.session_state.setdefault("_capturas_avisadas", set())
+    avisos, importadas, esperando = [], [], []
+    for captura in capturas:
+        if captura["id"] in vistas:
+            continue
+        processos = capturas_sei.processos_do_numero(st.session_state.sei_processes, captura["processo"])
+        if not processos:
+            esperando.append({chave: captura[chave] for chave in ("id", "processo", "orgao", "total", "recebida_em")})
+            if captura["id"] not in avisadas:
+                avisadas.add(captura["id"])
+                avisos.append(f"Chegaram andamentos do processo {captura['processo'] or 'sem número'}, que não está "
+                              "cadastrado. Cadastre o processo e eles entram sozinhos.")
+            continue
+        novos = 0
+        for processo in processos:
+            antes = movimentacoes_sei_processo(processo)
+            n = capturas_sei.aplicar(processo, captura["texto"], captura["recebida_em"])
+            novidades.registrar_consulta(processo, "SEI", antes, quando=processo["last_query"])
+            novos = max(novos, n)
+        vistas.add(captura["id"])
+        if captura["importada_em"] is None:
+            importadas.append(captura["id"])
+        numero = processos[0]["number"]
+        avisos.append(f"{_plural_andamentos(novos).capitalize()} do SEI no processo {numero}." if novos
+                      else f"Andamentos do processo {numero} conferidos: nada novo.")
+    st.session_state["_capturas_esperando"] = esperando
+    if importadas:
+        try:
+            capturas_sei.marcar_importadas(escritorio_id, importadas)
+        except Exception:
+            logger.warning("Não foi possível marcar as capturas do SEI como importadas.", exc_info=True)
+    return avisos
+
+
+@st.fragment(run_every=capturas_sei.INTERVALO_SEGUNDOS)
+@_com_salvamento
+def _receber_capturas_sei() -> None:
+    """Confere a caixa de entrada da extensão. Com algo importado, recarrega o app para as tabelas
+    mostrarem os andamentos novos, menos com uma janela aberta, que fecharia."""
+    importados_antes = len(st.session_state.get("_capturas_vistas") or ())
+    avisos = _importar_capturas_sei()
+    if not avisos:
+        return
+    if len(st.session_state["_capturas_vistas"]) > importados_antes and not st.session_state.get("_dialogo_aberto"):
+        st.session_state[_AVISOS_CAPTURA] = avisos
+        st.rerun(scope="app")
+    for aviso in avisos:
+        st.toast(aviso, icon=":material/sync:")
+
+
+def _config_extensao_sei() -> None:
+    st.markdown('<div class="eyebrow">ENVIAR DO SEI COM UM CLIQUE</div>', unsafe_allow_html=True)
+    st.caption("Com a extensão do gestorjus no Chrome, você abre o processo no SEI, clica em **Enviar ao gestorjus** "
+               f"e os andamentos entram aqui sozinhos, em até {capturas_sei.INTERVALO_SEGUNDOS} segundos. É o jeito "
+               "mais fácil de manter os processos do SEI em dia.")
+    url, chave = ler_config("SUPABASE_URL"), ler_config("SUPABASE_PUBLISHABLE_KEY")
+    if not (url and chave):
+        status("A conexão com a extensão não está configurada neste servidor.", "warn")
+        return
+    escritorio_id = st.session_state["_perfil"]["escritorio_id"]
+    try:
+        conexoes = capturas_sei.listar_conexoes(escritorio_id)
+    except Exception:
+        logger.warning("Não foi possível listar as conexões da extensão.", exc_info=True)
+        status("Não foi possível ler as conexões da extensão agora. Tente de novo em instantes.", "warn")
+        return
+
+    st.markdown("**1. Instale a extensão no Chrome**")
+    loja = ler_config("EXTENSAO_SEI_URL")
+    if loja:
+        st.link_button(":material/extension: Abrir na Chrome Web Store", loja)
+    else:
+        st.caption("A extensão ainda não está na Chrome Web Store. Peça o arquivo ao administrador do gestorjus.")
+
+    st.markdown("**2. Conecte a extensão ao escritório**")
+    codigo = st.session_state.get("_codigo_extensao")
+    if codigo:
+        st.caption("Copie o código (ícone no canto do quadro), clique no ícone do gestorjus no Chrome e cole em "
+                   "**Conectar ao gestorjus**. O código aparece só agora; quem o tiver consegue enviar andamentos "
+                   "para o seu escritório.")
+        st.code(codigo, language=None, wrap_lines=True)
+    else:
+        st.caption("Gere um código e cole na extensão. Cada pessoa da equipe pode ter o seu.")
+    if st.button(":material/key: Gerar código de conexão", key="extensao_gerar_codigo",
+                 type="secondary" if codigo else "primary"):
+        token = capturas_sei.criar_conexao(escritorio_id, st.session_state["_perfil"].get("id"))
+        st.session_state["_codigo_extensao"] = capturas_sei.montar_codigo(url, chave, token)
+        st.rerun()
+
+    if conexoes:
+        st.markdown('<div class="eyebrow">EXTENSÕES CONECTADAS</div>', unsafe_allow_html=True)
+        for conexao in conexoes:
+            usado = (f"último envio em {_hora_local(conexao['usado_em']):%d/%m/%Y %H:%M}" if conexao["usado_em"]
+                     else "nenhum envio ainda")
+            with st.container(key=f"extensao_conexao_{conexao['id']}", horizontal=True, vertical_alignment="center"):
+                st.markdown(f"Conectada em {_hora_local(conexao['criado_em']):%d/%m/%Y} "
+                            f"por {html.escape(conexao['criado_por_nome'] or 'alguém da equipe')} · {usado}")
+                if st.button("Desconectar", key=f"extensao_revogar_{conexao['id']}",
+                             help="A extensão com este código para de enviar. Para voltar, gere um código novo."):
+                    capturas_sei.revogar_conexao(escritorio_id, conexao["id"])
+                    st.session_state.pop("_codigo_extensao", None)
+                    st.toast("Extensão desconectada.", icon=":material/link_off:")
+                    st.rerun()
+
+    esperando = st.session_state.get("_capturas_esperando") or []
+    if esperando:
+        st.markdown('<div class="eyebrow">ESPERANDO O PROCESSO SER CADASTRADO</div>', unsafe_allow_html=True)
+        st.caption("Andamentos enviados de processos que não estão cadastrados. Cadastre o processo e eles entram "
+                   "sozinhos; ou descarte.")
+        for captura in esperando:
+            with st.container(key=f"extensao_esperando_{captura['id']}", horizontal=True, vertical_alignment="center"):
+                st.markdown(f"**{html.escape(captura['processo'] or 'Sem número')}** · "
+                            f"{html.escape(captura['orgao'] or 'órgão não informado')} · {captura['total']} andamentos · "
+                            f"{_hora_local(captura['recebida_em']):%d/%m/%Y %H:%M}")
+                if st.button(":material/delete:", key=f"extensao_descartar_{captura['id']}", help="Descartar"):
+                    capturas_sei.descartar(escritorio_id, captura["id"])
+                    st.session_state["_capturas_esperando"] = [c for c in esperando if c["id"] != captura["id"]]
+                    st.rerun()
+
+
+def _hora_local(momento: datetime) -> datetime:
+    return momento.astimezone() if momento.tzinfo else momento
+
+
 def render_configuracoes() -> None:
     secoes = {"Conta": _config_conta, "Escritório": _config_escritorio, "Alertas": _config_alertas,
               "Aparência": _config_aparencia}
+    if conector_ativo("SEI"):
+        secoes["Extensão do SEI"] = _config_extensao_sei
     for aba, secao in zip(st.tabs(list(secoes)), secoes.values()):
         with aba, st.container(width=560):
             secao()
@@ -3696,7 +3937,6 @@ def _padroes_estado(perfil: dict, usuario: dict) -> dict[str, Callable]:
         "prazo_sem_consulta_dias": lambda: 5,
         "email_sender_config": lambda: {"oauth_account": None},
         "color_palette": lambda: PALETA_PADRAO,
-        "notifications_enabled": lambda: True,
         "primeiros_passos_ocultos": lambda: False,
     }
 
@@ -3736,6 +3976,9 @@ if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
         st.error("Não foi possível carregar os dados do seu escritório agora. Recarregue a página em instantes.")
         st.stop()
     st.session_state["_estado_carregado"] = _perfil_logado["escritorio_id"]
+    st.session_state["_capturas_desde"] = datetime.now(timezone.utc)
+    for _chave_captura in ("_capturas_vistas", "_capturas_avisadas", "_capturas_esperando", "_codigo_extensao"):
+        st.session_state.pop(_chave_captura, None)
     st.session_state.pop(telas_acesso.EXTRAS_PRIMEIRO_ACESSO, None)
     st.session_state.pop("process_number", None)
     if _chaves_ilegiveis:
@@ -3745,6 +3988,9 @@ if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
         st.session_state.color_palette = PALETA_PADRAO
     if COLOR_PALETTES.get(st.session_state.color_palette) is not _active_palette:
         st.rerun()  # a paleta salva é diferente da aplicada no topo desta execução
+
+for _aviso_captura in st.session_state.pop(_AVISOS_CAPTURA, None) or ():
+    st.toast(_aviso_captura, icon=":material/sync:")
 
 if "_aviso_perfil" in st.session_state:
     _texto_aviso, _icone_aviso = st.session_state.pop("_aviso_perfil")
@@ -3949,7 +4195,7 @@ def descrever_item(kind: str, item: dict) -> dict:
     }
 
 
-def itens_monitorados() -> list[dict]:
+def _grupos_monitorados() -> list[tuple[str, list[dict]]]:
     grupos = []
     if conector_ativo("DJe"):
         grupos += [("DJe", st.session_state.processes), ("CNPJ", st.session_state.monitored_cnpjs)]
@@ -3957,7 +4203,22 @@ def itens_monitorados() -> list[dict]:
         grupos.append(("SEI", st.session_state.sei_processes))
     if conector_ativo("TCU"):
         grupos.append(("TCU", st.session_state.tcu_processes))
-    return [descrever_item(kind, item) for kind, itens in grupos for item in itens]
+    return grupos
+
+
+def itens_monitorados() -> list[dict]:
+    return [descrever_item(kind, item) for kind, itens in _grupos_monitorados() for item in itens]
+
+
+ULTIMAS_ATUALIZACOES = 10  # itens na lista de cima das notificações
+
+
+def ultimas_atualizacoes() -> list[dict]:
+    """Os processos e CNPJs consultados ou atualizados por último, o mais recente primeiro."""
+    consultados = [(ultima_consulta_de(kind, item), kind, item)
+                   for kind, itens in _grupos_monitorados() for item in itens]
+    consultados = sorted((c for c in consultados if isinstance(c[0], datetime)), key=lambda c: c[0], reverse=True)
+    return [descrever_item(kind, item) for _, kind, item in consultados[:ULTIMAS_ATUALIZACOES]]
 
 
 def achar_item(ref: Optional[str]) -> Optional[dict]:
@@ -5012,6 +5273,9 @@ with st.sidebar:
     st.caption("Conectores ativos: " + (", ".join(p for p in PLATAFORMAS if conector_ativo(p)) or "nenhum"))
     st.caption(f"Conectado como {html.escape(_usuario_logado['email'])}")
 
+    if conector_ativo("SEI"):
+        _receber_capturas_sei()
+
 if "process_number" not in st.session_state:
     st.session_state.process_number = st.session_state.processes[0]["number"] if st.session_state.processes else ""
 process_number = st.session_state.process_number
@@ -5155,6 +5419,7 @@ elif module == "Painel Geral":
                         "Interessado": item["label"] if kind == "DJe" else (item.get("interessado") or "não informado"),
                         "Responsável": item.get("responsavel") or "não informado",
                         "Última consulta": ultima_consulta_label(ultima_consulta_de(kind, item)),
+                        "Link": link_do_processo(kind, item),
                     }
                     for kind, item in filtered_proc_refs
                 ]
@@ -5168,7 +5433,10 @@ elif module == "Painel Geral":
                     on_select="rerun",
                     selection_mode="single-row",
                     key="painel_proc_table",
-                    column_config=colunas_uniformes(painel_proc_rows),
+                    column_config={
+                        **colunas_uniformes(painel_proc_rows),
+                        "Link": st.column_config.LinkColumn("Link", display_text="Abrir ↗", width="small"),
+                    },
                 )
                 selected_rows = selection.get("selection", {}).get("rows", []) if selection else []
             legenda_de_filtros("painel_proc_filters", painel_proc_campos, len(filtered_proc_refs), len(painel_proc_refs))

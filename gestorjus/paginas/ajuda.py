@@ -52,6 +52,10 @@ FERRAMENTAS = (
         Recurso("Excluir fontes", "Na caixa de Fontes, marque as fontes ao lado do nome e clique na lixeira, no alto "
                 "da caixa. Antes de excluir, a janela mostra quais são."),
         Recurso("Trazer os andamentos do SEI",
+                "Com a extensão do gestorjus no Chrome, abra o processo no SEI, clique no ícone do gestorjus e em "
+                "**Enviar ao gestorjus**: os andamentos entram sozinhos no processo de mesmo número, em até 30 "
+                "segundos. Para instalar e conectar, vá em **Configurações › Extensão do SEI**.", "SEI"),
+        Recurso("Trazer os andamentos sem a extensão",
                 "Copie a Lista de Andamentos do SEI e, na janela das movimentações (**Abrir tabela**), cole em **Colar "
                 "andamentos do SEI** e clique em **Importar**.", "SEI"),
         Recurso("Acompanhar processos do TCU",
@@ -75,9 +79,12 @@ FERRAMENTAS = (
         Recurso("Enviar direto pelo app", "Em **E-mails padrão**, conecte a conta Google e marque **Enviar e-mails "
                 "automáticos**."),
     )),
-    Ferramenta("Notificações", ":material/notifications:", "O sino que avisa sobre links vencendo.", "Configurações", (
-        Recurso("Ver os avisos", "Clique no sino, no alto da tela. Ele só aparece quando há link vencido ou perto "
-                "de vencer."),
+    Ferramenta("Notificações", ":material/notifications:", "O sino com as últimas atualizações e os links vencendo.",
+               "Configurações", (
+        Recurso("Ver os avisos", "Clique no sino, no alto da tela. O número nele é o de links vencidos ou perto de "
+                "vencer."),
+        Recurso("Últimas atualizações", "No alto do balão ficam os processos e CNPJs consultados por último, com quantas "
+                "movimentações novas cada consulta trouxe. Embaixo, os links vencidos e a vencer."),
         Recurso("Mudar a antecedência", "Em **Configurações**, na aba **Alertas**, defina quantos dias antes quer ser avisado."),
     )),
     Ferramenta("Configurações", ":material/settings:", "A sua conta, os dados, os alertas e a aparência.", "Configurações", (
@@ -86,6 +93,9 @@ FERRAMENTAS = (
         Recurso("Destacar processos sem consulta", "Na aba **Alertas**, escolha depois de quantos dias o processo fica "
                 "vermelho no Painel Geral."),
         Recurso("Trocar as cores", "Na aba **Aparência**, clique em **Usar** na paleta que preferir."),
+        Recurso("Conectar a extensão do SEI", "Na aba **Extensão do SEI**, clique em **Gerar código de conexão**, copie "
+                "o código e cole na extensão, em **Conectar ao gestorjus**. Para parar, clique em **Desconectar**.",
+                "SEI"),
         Recurso("Excluir a conta", "Na aba **Conta**. Só quem administra pode excluir o escritório."),
         Recurso("Mostrar os primeiros passos", "Ligue ou desligue a lista que aparece na Home."),
     )),

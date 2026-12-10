@@ -16,7 +16,10 @@ O gestorjus é uma plataforma de gestão e acompanhamento processual para escrit
 | Processos | Números de processos, links de acesso, prazos, e-mails de destinatários | Você e fontes públicas (CNJ/DataJud, DJEN, TCU) |
 | Credenciais de sistemas | Logins e senhas de sistemas que você decide guardar (ex.: SEI) | Você |
 | Gmail | Token de autorização e e-mail da conta conectada | Google, após sua autorização |
+| Andamentos do SEI | Número, órgão e Lista de Andamentos dos processos que você envia | Você, pela extensão do Chrome |
 | Uso técnico | Registros de erro e de acesso necessários ao funcionamento | Gerados automaticamente |
+
+**Extensão do Chrome (Captura do SEI).** A extensão só lê a aba em que você clica no ícone dela, e só a Lista de Andamentos e o cabeçalho do processo. Ela envia esses dados ao gestorjus apenas quando você clica em **Enviar ao gestorjus**, e somente para o escritório ao qual você a conectou com um código gerado no app. O código fica guardado só no seu navegador; desconectar no app (Configurações › Extensão do SEI) o invalida. A extensão não lê outras páginas, não guarda o seu histórico de navegação e não pede senha. Os andamentos enviados ficam numa caixa de entrada do escritório até o app importá-los, e são apagados 30 dias depois de importados.
 
 Não coletamos dados sensíveis (art. 5º, II, da LGPD) de forma intencional. Não insira esse tipo de dado em campos livres.
 
