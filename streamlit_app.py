@@ -588,6 +588,11 @@ st.markdown(
         background:var(--btn-primary-dark); border-color:var(--btn-primary-dark); color:var(--on-btn-primary) !important; transform:translateY(-1px);
     }
     .stButton > button[kind="primary"] p, .stFormSubmitButton > button[kind="primaryFormSubmit"] p, .stLinkButton > a[kind="primary"] p { color:var(--on-btn-primary) !important; }
+    /* Desativado: a mesma cor, apagada, sem sombra nem resposta ao mouse. */
+    .stButton > button[kind="primary"]:disabled, .stFormSubmitButton > button[kind="primaryFormSubmit"]:disabled {
+        background:var(--btn-primary); border-color:var(--btn-primary); opacity:.45; box-shadow:none;
+        transform:none; cursor:not-allowed;
+    }
     .stButton > button:not([kind="primary"]) { border-color:var(--line-strong); }
     .stFormSubmitButton > button:not([kind="primaryFormSubmit"]) { border-color:var(--line-strong); }
     .stLinkButton > a[disabled], .stLinkButton > a[aria-disabled="true"] {
@@ -857,6 +862,15 @@ def _cor_responsavel(valor: str) -> str:
         return ""
     cor = CORES_RESPONSAVEL[zlib.crc32(valor.strip().lower().encode("utf-8")) % len(CORES_RESPONSAVEL)]
     return f"background-color:{cor};"
+
+
+def colunas_uniformes(linhas: list[dict]) -> dict:
+    """Todas as colunas da tabela com a mesma largura: um texto longo não empurra as outras para fora da tela.
+
+    A largura de partida é pequena para todas caberem; com use_container_width a tabela estica
+    cada coluna por igual até ocupar o espaço, então elas ficam iguais e sem rolagem lateral.
+    """
+    return {coluna: st.column_config.Column(width="small") for coluna in (linhas[0] if linhas else {})}
 
 
 def estilizar_responsavel(df: pd.DataFrame):
@@ -2040,6 +2054,11 @@ def format_date_br(value):
 
 # O mesmo nome em todo lugar que abre a janela de movimentações (Painel Geral e página do item) e no título dela.
 ATUALIZAR_MOVIMENTACOES = "Atualizar movimentações"
+
+
+def rotulo_atualizar(selecionado: bool) -> str:
+    """O botão do painel diz o que falta enquanto nada está selecionado."""
+    return ":material/sync: Atualizar" if selecionado else "Selecione um item para atualizar"
 # O botão que consulta a fonte de cada sistema, dentro da janela de movimentações.
 CONSULTAR_EM = {
     "SEI": "Consultar no SEI",
@@ -5149,14 +5168,15 @@ elif module == "Painel Geral":
                     on_select="rerun",
                     selection_mode="single-row",
                     key="painel_proc_table",
+                    column_config=colunas_uniformes(painel_proc_rows),
                 )
                 selected_rows = selection.get("selection", {}).get("rows", []) if selection else []
             legenda_de_filtros("painel_proc_filters", painel_proc_campos, len(filtered_proc_refs), len(painel_proc_refs))
 
             with painel_proc_hist_col:
-                st.markdown('<div class="eyebrow">Selecione um processo na tabela:</div>', unsafe_allow_html=True)
+                st.markdown(f'<div class="eyebrow">{ATUALIZAR_MOVIMENTACOES}</div>', unsafe_allow_html=True)
                 if st.button(
-                    f":material/sync: {ATUALIZAR_MOVIMENTACOES}",
+                    rotulo_atualizar(bool(selected_rows)),
                     key="painel_proc_ver_historico",
                     type="primary",
                     disabled=not selected_rows,
@@ -5236,15 +5256,16 @@ elif module == "Painel Geral":
                         on_select="rerun",
                         selection_mode="single-row",
                         key="painel_cnpj_table",
+                        column_config=colunas_uniformes(painel_cnpj_rows),
                     )
                     cnpj_selected_rows = cnpj_selection.get("selection", {}).get("rows", []) if cnpj_selection else []
                 legenda_de_filtros("painel_cnpj_filters", painel_cnpj_campos, len(filtered_cnpj_items),
                                    len(st.session_state.monitored_cnpjs))
 
                 with painel_cnpj_hist_col:
-                    st.markdown('<div class="eyebrow">Selecione um CNPJ na tabela:</div>', unsafe_allow_html=True)
+                    st.markdown(f'<div class="eyebrow">{ATUALIZAR_MOVIMENTACOES}</div>', unsafe_allow_html=True)
                     if st.button(
-                        f":material/sync: {ATUALIZAR_MOVIMENTACOES}",
+                        rotulo_atualizar(bool(cnpj_selected_rows)),
                         key="painel_cnpj_ver_historico",
                         type="primary",
                         disabled=not cnpj_selected_rows,
@@ -5269,17 +5290,8 @@ elif module == "Links e E-mails":
 
     if secao == LE_SECOES[0]:
 
-        alertas_link = collect_link_alerts()
-        titulo_col, pedido_col = st.columns([3, 1.2], vertical_alignment="bottom")
-        with titulo_col:
-            st.markdown('<div class="eyebrow">LINKS CADASTRADOS</div>', unsafe_allow_html=True)
-        with pedido_col:
-            st.caption("Prepara o e-mail ao órgão pedindo a renovação dos links vencidos ou perto de vencer."
-                       if alertas_link else "Nenhum link vencendo agora: escolha qual renovar e peça ao órgão.")
-            if st.button(":material/forward_to_inbox: Solicitar novos links", key="abrir_solicitar_link",
-                         use_container_width=True,
-                         disabled=not any(item.get("link") for item in st.session_state.credenciais)):
-                show_solicitar_link_dialog(escolher=not alertas_link)
+        st.markdown('<div class="eyebrow">LINKS DE ACESSO</div>', unsafe_allow_html=True)
+        st.caption("Guarde cada link com a validade e o e-mail do órgão, para pedir um novo quando vencer.")
 
         # Container declarado aqui, mas preenchido só depois da tabela (abaixo), para o lápis
         # de editar já nascer sabendo qual linha está selecionada.
@@ -5324,6 +5336,11 @@ elif module == "Links e E-mails":
                 )
                 cred_selected_rows = cred_selection.get("selection", {}).get("rows", []) if cred_selection else []
             legenda_de_filtros("cred_filters", cred_campos, len(filtered_creds), len(st.session_state.credenciais))
+
+        if st.button(":material/forward_to_inbox: Solicitar novos links", key="abrir_solicitar_link",
+                     disabled=not any(item.get("link") for item in st.session_state.credenciais)):
+            # Sem link vencendo, o diálogo pede para escolher qual renovar.
+            show_solicitar_link_dialog(escolher=not collect_link_alerts())
 
         with cred_toolbar:
             botao_de_filtro("toolbar_filter_cred", show_filtrar_links_dialog, "cred_filters", cred_campos)

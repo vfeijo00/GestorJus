@@ -266,11 +266,10 @@ def _equipe() -> _Cena:
 
 def _tela_links(cena: _Cena, com_link: bool = True) -> None:
     cena.menu("Links e E-mails", _menu_secoes(_LE_SECOES, "Links de acesso"),
-              _texto(_X, 126, "Links cadastrados", "rt"),
-              _texto(_X + 290, 104, "Peça a renovação dos que vencem.", "rt"),
-              _botao(_X + 290, 110, 150, "Solicitar novos links"),
+              _texto(_X, 126, "Links de acesso", "rt"),
               _ferramentas(146), _tabela(160, "Órgão", "Processo", "Validade"),
-              *([_linha(182, "Sec. de Justiça", PROCESSO, "vence em 5 dias", visto=False)] if com_link else []))
+              *([_linha(182, "Sec. de Justiça", PROCESSO, "vence em 5 dias", visto=False)] if com_link else []),
+              _botao(_X, 216, 170, "Solicitar novos links"))
 
 
 def _tela_emails(cena: _Cena) -> None:
@@ -450,7 +449,7 @@ def _fontes() -> _Cena:
 def _pedir_link() -> _Cena:
     c = _Cena("Pedir um novo link ao órgão", "Links e E-mails")
     _tela_links(c)
-    c.passo("No canto, clique em **Solicitar novos links**.", _X + 365, 122)
+    c.passo("Abaixo da tabela, clique em **Solicitar novos links**.", _X + 85, 228)
     c.janela("Solicitar novo link de acesso", (f"Sec. de Justiça · Processo {PROCESSO}",), "Confirmar e enviar")
     c.preencher("Para cada link vencendo, escolha um e-mail da lista, confira e envie. O pedido vai para o "
                 "e-mail do órgão.", "Renovação de link")
@@ -505,8 +504,8 @@ def _painel() -> _Cena:
            _linha(154, "00055-3/2025", "Sec. de Obras", "há 20 dias", visto=False))
     c.passo("Veja há quanto tempo cada processo não é consultado e clique em um deles.", 400, 168)
     c.por("tela", '<rect class="f marca-texto" x="176" y="154" width="440" height="24"/>',
-          _botao(_X, 196, 180, "Atualizar movimentações", True))
-    c.passo("Clique em **Atualizar movimentações** para abrir o histórico.", _X + 90, 208)
+          _botao(_X, 196, 180, "Atualizar", True))
+    c.passo("Clique em **Atualizar** para abrir o histórico.", _X + 90, 208)
     for i, (data, unidade, descricao) in enumerate(_ANDAMENTOS):
         c.por("tela", _linha(236 + 26 * i, data, unidade, descricao, visto=False), atraso=.2 * i)
     return c

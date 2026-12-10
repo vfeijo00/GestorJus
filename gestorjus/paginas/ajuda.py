@@ -24,7 +24,7 @@ FERRAMENTAS = (
         Recurso("Buscar", "Digite número, interessado, sistema ou órgão."),
         Recurso("Filtrar", "Clique no funil e marque órgão, sistema e responsável (dá para marcar mais de um de cada) "
                 "e a última atualização: hoje, ontem, 1 semana, 1 mês ou 1 ano."),
-        Recurso("Ver o histórico", "Selecione uma linha e clique em **Atualizar movimentações**. A janela é a mesma "
+        Recurso("Ver o histórico", "Selecione uma linha e clique em **Atualizar**. A janela é a mesma "
                 "da página do item, em Processos e CNPJ."),
         Recurso("Consultar todos de uma vez", "Clique nas setas circulares acima da tabela.", "DJe"),
     )),
@@ -67,7 +67,7 @@ FERRAMENTAS = (
     Ferramenta("Links e E-mails", ":material/mail:", "Os links de acesso e os pedidos de novos.", "Links e E-mails", (
         Recurso("Guardar um link", "Em **Links de acesso**, clique em **+** e informe o prazo e o e-mail do órgão. "
                 "Dá também para cadastrar o link direto no cadastro do processo."),
-        Recurso("Pedir um novo link", "Em **Links de acesso**, clique em **Solicitar novos links**, no canto: sai um "
+        Recurso("Pedir um novo link", "Em **Links de acesso**, clique em **Solicitar novos links**, abaixo da tabela: sai um "
                 "pedido para cada link vencido ou perto de vencer (sem nenhum, você escolhe qual)."),
         Recurso("Trocar um link vencido", "Selecione o link, clique no lápis e cole o novo endereço e prazo."),
         Recurso("Criar e-mails padrão", "Em **E-mails padrão**, clique em **+**. Há uma lista para pedir links e outra "
