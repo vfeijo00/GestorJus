@@ -6,8 +6,8 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from cryptography.fernet import Fernet
 
-import gmail_oauth
-import persistencia
+from gestorjus.integracoes import gmail_oauth
+from gestorjus.dados import persistencia
 
 
 @pytest.fixture(autouse=True)

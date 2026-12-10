@@ -49,7 +49,7 @@ from typing import Callable
 
 import streamlit as st
 
-import identidade
+from gestorjus import ASSETS, CONTEUDO, identidade
 
 # --------------------------------------------------------------------------- conteúdo
 
@@ -161,7 +161,7 @@ RECURSOS = {
 # para a mais antiga (a ordem sai das datas). A pauta reveza três assuntos: acompanhamento de processos
 # (prazos, intimações, sistemas), direito administrativo e notícias do direito em geral.
 #
-# Matérias: cada uma é um arquivo em materias/, chamado AAAA-MM-DD-assunto.md, com um cabeçalho e o
+# Matérias: cada uma é um arquivo em conteudo/materias/, chamado AAAA-MM-DD-assunto.md, com um cabeçalho e o
 # texto em Markdown (## para intertítulos, **negrito**, listas com -). O cabeçalho:
 #   ---
 #   titulo: ...            (entre aspas se tiver dois-pontos)
@@ -188,7 +188,7 @@ NEWSLETTER = {
          "Os TCEs entram na fila de integração, começando pelos mais usados pelos escritórios."),
     ),
 }
-_PASTA_MATERIAS = Path(__file__).parent / "materias"
+_PASTA_MATERIAS = CONTEUDO / "materias"
 
 PLANOS = {
     "rotulo": "Planos de uso",
@@ -268,7 +268,7 @@ RODAPE = {
     ),
 }
 
-# Páginas legais (?pagina=termos | privacidade): o texto mora em legal/<slug>.md. Estes endereços
+# Páginas legais (?pagina=termos | privacidade): o texto mora em conteudo/legal/<slug>.md. Estes endereços
 # vão na tela de consentimento do Google (Branding), então não mude os slugs sem atualizar lá.
 PAGINAS_LEGAIS = {
     "termos": {"titulo": "Termos de Uso", "atualizado": datetime.date(2026, 12, 2)},
@@ -1281,7 +1281,7 @@ def _ler_materias(_assinatura: tuple) -> tuple[dict, ...]:
 
 
 def _materias() -> tuple[dict, ...]:
-    """As matérias de materias/, da mais recente para a mais antiga. Relidas quando um arquivo muda."""
+    """As matérias de conteudo/materias/, da mais recente para a mais antiga. Relidas quando um arquivo muda."""
     arquivos = sorted(_PASTA_MATERIAS.glob("*")) if _PASTA_MATERIAS.exists() else []
     return _ler_materias(tuple((a.name, a.stat().st_mtime_ns) for a in arquivos))
 
@@ -1358,7 +1358,7 @@ def _pagina_materia(m: dict) -> None:
 def _pagina_legal(slug: str) -> None:
     """Termos de Uso ou Política de Privacidade, em página própria, no visual das matérias."""
     pagina = PAGINAS_LEGAIS[slug]
-    texto = (Path(__file__).parent / "legal" / f"{slug}.md").read_text(encoding="utf-8")
+    texto = (CONTEUDO / "legal" / f"{slug}.md").read_text(encoding="utf-8")
     with st.container(key="site_materia"):  # mesma página das matérias (estilos de .st-key-site_materia)
         st.html(
             f'<div class="gj-materia-barra"><a class="gj-marca" href="./" aria-label="gestorjus, início">'
@@ -1374,7 +1374,7 @@ def _pagina_legal(slug: str) -> None:
 
 @functools.lru_cache(maxsize=1)
 def _foto_contato() -> str:
-    foto = Path(__file__).parent / "assets" / "contato.jpg"
+    foto = ASSETS / "contato.jpg"
     return "data:image/jpeg;base64," + base64.b64encode(foto.read_bytes()).decode("ascii")
 
 

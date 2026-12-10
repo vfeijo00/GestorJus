@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-import db
+from gestorjus.dados import db
 
 PASTA = Path(__file__).resolve().parent / "migracoes"
 

@@ -1,7 +1,7 @@
 import pytest
 
-import onboarding
-from onboarding import DadosOnboarding
+from gestorjus.regras import onboarding
+from gestorjus.regras.onboarding import DadosOnboarding
 
 
 @pytest.mark.parametrize("cnpj", ["11.222.333/0001-81", "11222333000181", "04.252.011/0001-10"])

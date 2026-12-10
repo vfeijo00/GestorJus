@@ -3,7 +3,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
-import autenticacao
+from gestorjus.dados import autenticacao
 
 
 @pytest.fixture(autouse=True)

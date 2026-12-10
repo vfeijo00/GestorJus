@@ -1,7 +1,7 @@
 # Design do gestorjus
 
 Referência visual do site público, das telas de acesso e do app. Quando algo novo for desenhado,
-comece por aqui. Os valores moram no código em `identidade.py` (cores, fontes, logo),
+comece por aqui. Os valores moram no código em `gestorjus/identidade.py` (cores, fontes, logo),
 `.streamlit/config.toml` (tema dos componentes nativos do Streamlit) e na paleta `"gestorjus"` de
 `COLOR_PALETTES` em `streamlit_app.py` (variáveis CSS do app).
 
@@ -119,7 +119,7 @@ Newsreader 200 verde-oliva, cortando a linha de cima. Cada cartão tem:
 Ao descer, quando 30% do cartão entra na tela, ele esmaece vindo do seu lado (o 1 e o 3 da
 esquerda, o 2 e o 4 da direita) e o desenho se faz traço por traço. Ao subir, quando o cartão sai
 por baixo, ele some e o desenho se desfaz, pronto para tocar de novo. No celular, tudo fica numa
-coluna e os cartões sobem 24px. Os desenhos ficam em `_TRACOS` (`site_publico.py`), em `viewBox`
+coluna e os cartões sobem 24px. Os desenhos ficam em `_TRACOS` (`gestorjus/paginas/site_publico.py`), em `viewBox`
 320 × 200; um desenho novo segue o mesmo traço de 1.7 com pontas arredondadas.
 
 **Sino de avisos** (app). Retângulo de linha fina no alto à direita, com a quantidade de avisos. Aberto, fica
@@ -130,7 +130,7 @@ garantem isso ficam em "Texto no meio da altura", no CSS de `streamlit_app.py`.
 
 **Tutoriais animados** (aba Ajuda do app). Cada tarefa é uma cena: uma miniatura do app no mesmo traço
 fino dos cartões, que se desenha enquanto um cursor clica e preenche. Ao lado, os passos em texto, com o
-atual em destaque e uma linha verde-oliva que mostra o tempo. As cenas ficam em `tutoriais.py` (palco de
+atual em destaque e uma linha verde-oliva que mostra o tempo. As cenas ficam em `gestorjus/paginas/tutoriais.py` (palco de
 640 × 384); o player, em `assets/tutorial.js` e `assets/tutorial.css`. Se um botão ou campo do app mudar de
 nome ou de lugar, atualize a cena.
 
@@ -204,7 +204,7 @@ oliva claro. Cantos de 2px.
 ## Fundos
 
 - **1ª tela do site:** sálvia (degradê de `#CDD3CB` a `#D8DCD5`), parado, com manchas bem claras e
-  suaves em pontos sorteados (`FUNDO["manchas"]` e `FUNDO["semente"]` em `site_publico.py`) e um
+  suaves em pontos sorteados (`FUNDO["manchas"]` e `FUNDO["semente"]` em `gestorjus/paginas/site_publico.py`) e um
   grão fininho por cima. Não se mexe nem segue o mouse.
 - **Demais telas:** papel liso.
 - **Rodapé do site:** escuro e liso, com o convite final, o menu e o formulário de contato.
@@ -237,13 +237,13 @@ oliva claro. Cantos de 2px.
 
 ## Implementação
 
-- **`identidade.py`:** cores, fontes, o símbolo como SVG. O site e o app leem daqui.
+- **`gestorjus/identidade.py`:** cores, fontes, o símbolo como SVG. O site e o app leem daqui.
 - **`.streamlit/config.toml`:** tema dos componentes nativos do Streamlit (cor principal, fundos,
   Inter e Newsreader, cantos de 2px).
 - **`streamlit_app.py`:** paleta `"gestorjus"` (variáveis CSS) e um bloco "identidade gestorjus" no
   fim do CSS principal, que vale sobre as regras antigas.
-- **`telas_acesso.py`:** estilo da janela de login e do onboarding.
-- **`site_publico.py`:** o site; os textos ficam em constantes no começo do arquivo.
+- **`gestorjus/paginas/telas_acesso.py`:** estilo da janela de login e do onboarding.
+- **`gestorjus/paginas/site_publico.py`:** o site; os textos ficam em constantes no começo do arquivo.
 - **Cuidado com o `st.html`.** Ele passa tudo pelo DOMPurify, que descarta um bloco `<style>` ou
   `<script>` inteiro se o texto tiver um "menor que" seguido de letra, "/" ou "!", mesmo dentro de
   um comentário (por exemplo, escrever `<body>` num comentário de CSS apaga o estilo todo). Imagens

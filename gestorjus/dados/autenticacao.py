@@ -19,7 +19,7 @@ import time
 from dataclasses import dataclass
 from typing import Optional
 
-from config import ler_config
+from gestorjus.dados.config import ler_config
 
 logger = logging.getLogger(__name__)
 

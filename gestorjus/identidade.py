@@ -9,7 +9,7 @@ from __future__ import annotations
 import functools
 import json
 import re
-from pathlib import Path
+from gestorjus import ASSETS
 from urllib.parse import quote
 
 # --------------------------------------------------------------------------- cores
@@ -43,7 +43,7 @@ URL_FONTES = (
 
 # --------------------------------------------------------------------------- logo
 
-SCRIPT_ABERTURA = Path(__file__).parent / "assets" / "gestorjus-intro.js"
+SCRIPT_ABERTURA = ASSETS / "gestorjus-intro.js"
 
 
 def uri_svg(svg: str) -> str:

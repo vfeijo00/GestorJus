@@ -1,6 +1,6 @@
 import re
 
-import modelos_email
+from gestorjus.regras import modelos_email
 
 
 def test_emails_prontos_so_usam_campos_que_o_app_preenche():

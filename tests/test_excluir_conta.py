@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import db
+from gestorjus.dados import db
 
 
 def _banco(monkeypatch, papel):

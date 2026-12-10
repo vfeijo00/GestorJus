@@ -26,7 +26,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Optional
 
-from config import ler_config
+from gestorjus.dados.config import ler_config
 
 ESCOPO_ENVIO = "https://www.googleapis.com/auth/gmail.send"
 ESCOPO_LEITURA = "https://www.googleapis.com/auth/gmail.readonly"

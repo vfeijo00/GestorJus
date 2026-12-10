@@ -1,8 +1,8 @@
 from datetime import date
 from pathlib import Path
 
-import andamentos_sei
-import persistencia
+from gestorjus.regras import andamentos_sei
+from gestorjus.dados import persistencia
 
 # O que a extensão extensao_sei/ copia da página de acesso externo de tests/fixtures/sei/unb_acesso_externo.html.
 COPIADO_PELA_EXTENSAO = (Path(__file__).parent / "fixtures" / "sei" / "unb_acesso_externo.txt").read_text(encoding="utf-8")

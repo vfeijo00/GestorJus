@@ -3,7 +3,7 @@ from contextlib import contextmanager
 import pytest
 from cryptography.fernet import Fernet
 
-import documentos
+from gestorjus.regras import documentos
 
 
 @pytest.fixture
@@ -111,7 +111,7 @@ def test_sem_chave_nao_guarda(monkeypatch):
 def _pdf_de_exemplo() -> bytes:
     from datetime import datetime
 
-    import extrato_pdf
+    from gestorjus.regras import extrato_pdf
     return extrato_pdf.gerar(titulo="Processo 1", escritorio="Escritório", emitido_por="Ana",
                              emitido_em=datetime(2026, 12, 9, 10), campos=[("Órgão", "Secretaria")], resumo=[],
                              fontes={})

@@ -1,7 +1,7 @@
 from xml.etree import ElementTree
 
-import ajuda
-import tutoriais
+from gestorjus.paginas import ajuda
+from gestorjus.paginas import tutoriais
 
 DESTINOS = {*tutoriais._MENU}
 

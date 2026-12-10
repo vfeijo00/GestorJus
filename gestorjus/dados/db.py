@@ -13,7 +13,7 @@ from typing import Any, Iterable, Optional
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 
-from config import ler_config
+from gestorjus.dados.config import ler_config
 
 
 class BancoNaoConfigurado(RuntimeError):

@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-import monitorados
+from gestorjus.regras import monitorados
 
 HOJE = date(2026, 12, 8)
 

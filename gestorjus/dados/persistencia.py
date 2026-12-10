@@ -21,8 +21,8 @@ import logging
 from datetime import date, datetime
 from typing import Any, Callable, MutableMapping
 
-import db
-from config import ler_config
+from gestorjus.dados import db
+from gestorjus.dados.config import ler_config
 
 logger = logging.getLogger(__name__)
 

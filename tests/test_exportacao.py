@@ -3,7 +3,7 @@ from datetime import date
 
 from openpyxl import load_workbook
 
-import exportacao
+from gestorjus.regras import exportacao
 
 
 def test_planilha_abre_e_texto_de_fora_nao_vira_formula():

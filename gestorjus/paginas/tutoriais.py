@@ -13,12 +13,12 @@ from __future__ import annotations
 import functools
 import html
 import re
-from pathlib import Path
 from typing import Callable, Optional
 
 import streamlit as st
 
-_ASSETS = Path(__file__).parent / "assets"
+from gestorjus import ASSETS as _ASSETS
+
 _MENU = ("Home", "Painel Geral", "Processos e CNPJ", "Links e E-mails", "Ajuda", "Configurações")
 PROCESSOS = "Processos e CNPJ"
 _PC_SECOES = ("Itens monitorados", "Cadastro")

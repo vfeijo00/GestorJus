@@ -6,3 +6,6 @@ __pycache__/
 .streamlit/secrets.toml
 .env
 db_pass.txt
+
+# Pacotes gerados (zip da extensão)
+dist/

@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from PyPDF2 import PdfReader
 
-import extrato_pdf
+from gestorjus.regras import extrato_pdf
 
 FONTES = {
     "SEI": [

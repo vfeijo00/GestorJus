@@ -47,7 +47,7 @@ function mostrar(dados) {
     await navigator.clipboard.writeText(formatarParaColar(dados));
     botao.textContent = "Copiado";
     if (!conteudo.querySelector(".ok")) {
-      conteudo.append(elemento("p", "ok", "No gestorjus, abra o processo, vá em Atualizar movimentações, cole e clique em Importar."));
+      conteudo.append(elemento("p", "ok", "Agora cole no processo, no gestorjus."));
     }
   });
   conteudo.replaceChildren(

@@ -16,8 +16,8 @@ from typing import Any, Optional
 
 from sqlalchemy import bindparam, text
 
-import db
-import persistencia
+from gestorjus.dados import db
+from gestorjus.dados import persistencia
 
 CATEGORIAS = ("Peça", "Decisão", "Documento", "Contrato", "Comprovante", "Outro")
 EXTENSOES = ("pdf",)

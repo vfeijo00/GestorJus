@@ -3,7 +3,7 @@ from datetime import date, datetime
 import pytest
 from cryptography.fernet import Fernet
 
-import persistencia
+from gestorjus.dados import persistencia
 
 
 def test_ida_e_volta_preserva_tipos_do_estado():

@@ -1,7 +1,7 @@
 # Captura do SEI (extensão do Chrome)
 
 Lê a Lista de Andamentos do processo aberto no SEI e copia no formato que o campo
-**Atualizar movimentações → Importar** do gestorjus já aceita (`andamentos_sei.ler_andamentos`).
+**Colar andamentos do SEI → Importar** do gestorjus já aceita (`gestorjus/regras/andamentos_sei.py`).
 Não envia nada para lugar nenhum: só lê a aba quando a pessoa clica no ícone (`activeTab`).
 
 ## Instalar para testar
@@ -9,7 +9,7 @@ Não envia nada para lugar nenhum: só lê a aba quando a pessoa clica no ícone
 1. `chrome://extensions` → ligue o **Modo do desenvolvedor**.
 2. **Carregar sem compactação** → escolha esta pasta (`extensao_sei/`).
 3. Abra um processo no SEI (link de acesso externo), clique no ícone da extensão e em **Copiar andamentos**.
-4. No gestorjus, abra o processo, cole em *Atualizar movimentações* e clique em **Importar**.
+4. No gestorjus, abra o processo, clique em **Abrir tabela**, cole em *Colar andamentos do SEI* e clique em **Importar**.
 
 Depois de mudar um arquivo, clique em ↻ no cartão da extensão em `chrome://extensions`.
 
@@ -18,6 +18,8 @@ Depois de mudar um arquivo, clique em ↻ no cartão da extensão em `chrome://e
 - `ler_sei.js`: `lerSei(document)` lê a página; `formatarParaColar(dados)` monta o texto. Sem dependências.
 - `popup.*`: a janelinha do ícone. Injeta `ler_sei.js` na aba ativa (em todos os frames, porque o SEI
   interno abre o processo dentro de iframes) e copia o texto.
+- `icones/`: o símbolo do gestorjus em 16, 32, 48 e 128 px, gerado de
+  `assets/logo/gestorjus-simbolo-transparente-512.png` (recortado e centralizado num quadrado).
 
 ## Como a leitura foi conferida
 

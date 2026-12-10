@@ -1,7 +1,7 @@
 from datetime import date, datetime
 
-import novidades
-import persistencia
+from gestorjus.regras import novidades
+from gestorjus.dados import persistencia
 
 ANTES = [
     {"Data": date(2026, 12, 1), "Unidade": "PROT", "Descrição": "Processo público gerado"},

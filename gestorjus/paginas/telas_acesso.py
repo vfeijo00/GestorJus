@@ -16,11 +16,11 @@ from urllib.parse import urlsplit
 
 import streamlit as st
 
-import autenticacao
-import db
-import onboarding
-import site_publico
-from config import ler_config
+from gestorjus.dados import autenticacao
+from gestorjus.dados import db
+from gestorjus.regras import onboarding
+from gestorjus.paginas import site_publico
+from gestorjus.dados.config import ler_config
 
 logger = logging.getLogger(__name__)
 

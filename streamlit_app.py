@@ -62,24 +62,17 @@ def conector_ativo(nome: str) -> bool:
 
 CONECTOR_DESATIVADO_MSG = "Conector desativado nesta versão."
 
-from comunica_client import ComunicaClient, ComunicaError  # noqa: E402
-from datajud_client import DataJudClient, DataJudConfigError, DataJudError, NumeroProcessoCNJ  # noqa: E402
-import ajuda  # noqa: E402
-import andamentos_sei  # noqa: E402
-import novidades  # noqa: E402
-import monitorados  # noqa: E402
-import extrato_pdf  # noqa: E402
-import documentos  # noqa: E402
-import autenticacao  # noqa: E402
-import db  # noqa: E402
-import exportacao  # noqa: E402
-import gmail_oauth  # noqa: E402
-import modelos_email  # noqa: E402
-import persistencia  # noqa: E402
-import onboarding  # noqa: E402
-import telas_acesso  # noqa: E402
-import tutoriais  # noqa: E402
-import identidade  # noqa: E402
+from gestorjus import identidade  # noqa: E402
+from gestorjus.dados import autenticacao, db, persistencia  # noqa: E402
+from gestorjus.integracoes import gmail_oauth  # noqa: E402
+from gestorjus.integracoes.comunica_client import ComunicaClient, ComunicaError  # noqa: E402
+from gestorjus.integracoes.datajud_client import (  # noqa: E402
+    DataJudClient, DataJudConfigError, DataJudError, NumeroProcessoCNJ,
+)
+from gestorjus.paginas import ajuda, telas_acesso, tutoriais  # noqa: E402
+from gestorjus.regras import (  # noqa: E402
+    andamentos_sei, documentos, exportacao, extrato_pdf, modelos_email, monitorados, novidades, onboarding,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -2005,15 +1998,6 @@ def legenda_de_filtros(estado: str, campos: list[CampoDeFiltro], mostrados: int,
     texto = monitorados.descrever_filtros(st.session_state.get(estado), {chave: rotulo for chave, rotulo, *_ in campos})
     if texto:
         st.caption(f"Mostrando {mostrados} de {total} · {texto}")
-
-
-DJEN_COUNT_CAP = 10000
-
-
-def format_djen_count(count) -> str:
-    if count == DJEN_COUNT_CAP:
-        return "10000+ (limite da API)"
-    return str(count)
 
 
 def format_cnpj_br(digits: str) -> str:

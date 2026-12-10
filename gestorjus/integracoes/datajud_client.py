@@ -26,15 +26,16 @@ from typing import Any, Optional
 
 import requests
 
-from comunica_client import motivo_falha
-from datajud_aliases import ALIAS_DATAJUD
+from gestorjus import RAIZ
+from gestorjus.integracoes.comunica_client import motivo_falha
+from gestorjus.integracoes.datajud_aliases import ALIAS_DATAJUD
 
 DATAJUD_BASE_URL = "https://api-publica.datajud.cnj.jus.br"
 REQUEST_TIMEOUT_SECONDS = 60
 DATAJUD_KEY_FILE = Path(
     os.environ.get(
         "DATAJUD_KEY_FILE",
-        Path(__file__).with_name("datajud_api_key.txt"),
+        RAIZ / "datajud_api_key.txt",
     )
 )
 

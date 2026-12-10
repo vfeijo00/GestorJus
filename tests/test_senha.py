@@ -1,6 +1,6 @@
 import pytest
 
-import autenticacao
+from gestorjus.dados import autenticacao
 
 
 @pytest.mark.parametrize("senha", ["Senha@123", "Gestor#2026", "aB3$efgh", "Ação!Jurídica9"])
