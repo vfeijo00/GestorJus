@@ -1,6 +1,7 @@
 ---
 titulo: "CGU: programa de integridade conta para empresas de qualquer porte nas contratações públicas"
 resumo: No 6º Workshop Integridade em Foco, a CGU lembrou que a Lei 14.133 usa a integridade no desempate, na dosimetria das sanções e na reabilitação de empresas punidas.
+tema: gestao-publica
 fonte: CGU
 link: https://www.gov.br/cgu/pt-br/assuntos/noticias/2026/11/cgu-defende-integridade-como-compromisso-conjunto-entre-governo-e-empresas-nas-contratacoes-publicas
 legenda: Prédio de ministério na Esplanada dos Ministérios, em Brasília.

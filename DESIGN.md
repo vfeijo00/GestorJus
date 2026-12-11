@@ -107,20 +107,19 @@ Caixa alta só em rótulos pequenos, botões, menus e abas, e nunca com o nome d
 **Links internos.** Texto com sublinhado fino (`text-underline-offset: .22em`); "Conheça →" com a
 seta andando 5px quando o mouse passa em cima.
 
-**Cartões que aparecem ao descer** ("Funcionalidades" no site). O rótulo, a frase e quatro cartões
-compactos dividem uma grade de 12 colunas e cabem numa tela. Os cartões ficam espalhados em
-zigue-zague: o 1 sob o rótulo, o 2 à direita da frase, o 3 no meio, mais abaixo, e o 4 no canto
-inferior direito. O número (1, 2, 3, 4) fica em cima de cada cartão, no canto esquerdo, em
-Newsreader 200 verde-oliva, cortando a linha de cima. Cada cartão tem:
-- um painel sálvia claro com um desenho em traço fino (chumbo, detalhes em verde-oliva, preenchimentos
-  em oliva bem claro);
-- o título em Inter 300 e a descrição em Inter 14px.
+**Cartões em escada** ("Funcionalidades" no site). Em cima, o rótulo e o título bem grande à esquerda
+("Quatro rotinas, *uma leitura*.", Newsreader 200 até 96px) e, à direita, um parágrafo curto em Inter.
+Embaixo, quatro cartões altos lado a lado, sem desenho, que descem em escada: os pés ficam alinhados e
+cada topo fica mais baixo que o anterior (31, 26,5, 22 e 17,5rem de altura). Cada cartão tem:
+- fundo papel claro, sem borda, e uma barra de 6px à esquerda, de uma cor por cartão (verde-oliva,
+  oliva claro, tinta e areia);
+- uma cantoneira fina no canto de cima, à direita;
+- o título no alto, em Newsreader 300 grande, e a frase no pé, em Inter 15px.
 
-Ao descer, quando 30% do cartão entra na tela, ele esmaece vindo do seu lado (o 1 e o 3 da
-esquerda, o 2 e o 4 da direita) e o desenho se faz traço por traço. Ao subir, quando o cartão sai
-por baixo, ele some e o desenho se desfaz, pronto para tocar de novo. No celular, tudo fica numa
-coluna e os cartões sobem 24px. Os desenhos ficam em `_TRACOS` (`gestorjus/paginas/site_publico.py`), em `viewBox`
-320 × 200; um desenho novo segue o mesmo traço de 1.7 com pontas arredondadas.
+Ao descer, quando 30% do cartão entra na tela, ele sobe 40px e esmaece, um pouco depois do anterior;
+ao subir, quando ele sai por baixo, some, pronto para tocar de novo. Abaixo de 1200px, os cartões
+ficam em duas colunas, com a da direita um pouco mais baixa; no celular, numa coluna só. Os textos e
+as cores ficam em `RECURSOS` (`gestorjus/paginas/site_publico.py`).
 
 **Sino de avisos** (app). Retângulo de linha fina no alto à direita, com a quantidade de avisos. Aberto, fica
 chumbo como o item selecionado do menu, e a lista desce presa a ele. Sem círculo e sem sombra.
@@ -145,18 +144,35 @@ quarto da largura e, ao lado e centrada na altura dela, vem a frase em Newsreade
 convite. Embaixo ficam as colunas Menu, Contato (e-mail e telefone) e Fale conosco. No celular,
 tudo empilha.
 
-**Newsletter e Novidades em carrossel.** Dois carrosséis seguidos, com cartões grandes:
-- *Newsletter* (mundo jurídico), na horizontal. Os cartões (até 440px de largura) correm de ponta a
-  ponta da tela e encaixam um a um; o primeiro começa alinhado com o texto da página. As pontas
-  esquerda e direita têm um desfoque (`backdrop-filter: blur(5px)`) que some em degradê para o meio.
-  Cada cartão traz a data em caixa alta pequena, o título em Newsreader 300, o resumo e "Ler mais ›".
-  Embaixo ficam a inscrição por e-mail (ainda sem envio) e as setas quadradas ‹ ›.
-- *Novidades* (do gestorjus), na vertical, com três cartões. A seção fica presa na tela
-  (`position: sticky`) enquanto a página rola, e os cartões sobem na mesma medida da rolagem, dois à
-  vista por vez, até o último; depois a página segue. O título fica à esquerda, com uma linha fina de
-  progresso embaixo. À direita, os cartões em fundo oliva claro, todos da mesma altura, ficam numa
-  janela com o alto e o pé levemente desfocados. Cada cartão tem a data em Newsreader verde-oliva ao
-  lado do título e do resumo. No celular, a seção não fica presa e os cartões aparecem empilhados.
+**Newsletter na página inicial.** Entre os recursos e os planos, o rótulo *Newsletter* e "Últimas
+notícias", e as quatro matérias mais recentes numa grade 2×2 de ponta a ponta da coluna (fendas de 3px).
+Cada bloco é só a foto (16:9, com degradê escuro subindo do pé) e, por cima, o título em Newsreader claro
+com um traço curto verde-oliva embaixo. Com o mouse, a foto cresce de leve. Embaixo, centrado, "Ver todas
+as notícias ›" em caixa alta pequena, que leva à página da newsletter. No celular, uma coluna.
+
+**Newsletter, numa página só** (`?pagina=newsletter`), no formato das páginas de *insights* dos
+grandes escritórios. Abre pelo item "Newsletter" do menu do topo, igual aos demais: o painel tem
+*Notícias* e *Últimas atualizações*, que levam às seções da página. De cima para baixo:
+- a barra das matérias (logo e "‹ Início"), o rótulo *gestorjus* e "Newsletter" em Newsreader 200
+  bem grande;
+- *Notícias* (título em Newsreader itálico sobre uma linha fina, com a contagem à direita):
+  - a busca: campo de texto (ignora acentos e procura no título, lide, fonte, tema e texto), os temas
+    (Todos, Tecnologia, Prazos e processos, Gestão pública) como botões em caixa alta, com traço
+    verde-oliva no escolhido, e o período num seletor. Com algum filtro, a vitrine e a grade dão lugar a
+    uma grade só com o resultado, a contagem ("N notícias encontradas") e "Limpar filtros";
+  - a vitrine com as quatro mais recentes, uma por vez, de largura inteira (21:9), só a foto e o título
+    por cima, num degradê escuro que sobe do pé. Corre para o lado; embaixo, à esquerda, quatro
+    tracinhos, um por notícia, sem número nem título: cada um leva ao seu destaque, e o que está à
+    vista fica verde-oliva;
+  - as demais em grade de três colunas (duas abaixo de 1200px): foto 3:2 e título. Sem borda.
+- *Últimas atualizações*: cada novidade do gestorjus num cartão com o primeiro print e o título. O
+  cartão abre a página da novidade (`?novidade=slug`), com o texto, o botão e os prints em largura
+  inteira, com legenda;
+- a inscrição por e-mail numa faixa escura de ponta a ponta (ainda sem envio).
+
+Nos cartões, só a imagem e o título: o texto fica na página da matéria ou da novidade. No celular, tudo
+vira uma coluna, a vitrine fica mais alta, com o degradê mais forte, e os tracinhos continuam iguais. A
+página de cada matéria termina com "Mais na newsletter", num carrossel horizontal, e um "Ver todas ›".
 
 **Linha do tempo de um processo** (2ª tela do site). Uma linha fina com seis etapas de exemplo
 (Distribuição a Recurso), cada uma com a data em cima, em Inter caixa alta, um losango na linha e o
@@ -181,7 +197,7 @@ mouse, um painel de ponta a ponta da tela, com o texto recuado em relação à m
 esquerda fica o título do menu em Newsreader com uma frase. À direita, uma grade de 3 colunas
 separadas por linhas verticais finas, com títulos em Newsreader itálico (cor destaque) e uma frase
 curta. O painel "Plataformas" só cita as plataformas, sem link e sem situação, numa grade de 4
-colunas, e tem um único botão "Ver novidades ›" no canto, embaixo do texto de abertura.
+colunas, e tem um único botão "Ver atualizações ›" no canto, embaixo do texto de abertura.
 
 **Botão fixo do canto (site).** Depois de descer da 1ª tela, aparece no canto superior direito: o
 símbolo com "gj" ao lado, sem caixa. Em repouso fica a 50% de opacidade e levemente desfocado; com
@@ -206,8 +222,25 @@ oliva claro. Cantos de 2px.
 - **1ª tela do site:** sálvia (degradê de `#CDD3CB` a `#D8DCD5`), parado, com manchas bem claras e
   suaves em pontos sorteados (`FUNDO["manchas"]` e `FUNDO["semente"]` em `gestorjus/paginas/site_publico.py`) e um
   grão fininho por cima. Não se mexe nem segue o mouse.
+- **Paisagem** (`assets/paisagem.png`): foto aérea em duas cores, verde-escuro `#1C231A` e areia
+  `#A89C80`, em pontilhado (PNG de 1 bit, cerca de 150 KB). Aparece só em três lugares da página
+  inicial:
+  - o pé da 1ª tela, de ponta a ponta (31% da altura, entre 150 e 360px; no celular, 24%, entre 120
+    e 220px), logo abaixo das boas-vindas. Na abertura ela começa fechada (a tela toda em sálvia) e,
+    depois que a logo se forma e vai para a esquerda, se abre de baixo para cima em 1,1s;
+  - o fundo dos cartões de "Funcionalidades", de ponta a ponta, com os cartões por cima;
+  - o rodapé (com outras fotos, paradas e enquadradas): sob as colunas Menu e Contato, até o pé do
+    formulário ao lado, dois quadros. O da esquerda, maior, ocupa a altura toda, com a vista aérea de
+    Brasília (`assets/rodape_brasilia.png`); o da direita fica na metade de cima, com a Ponte JK
+    centrada (`assets/rodape_ponte.png`), e embaixo dele vem o lugar: "Brasília - DF" em Newsreader
+    itálico e "Lago Paranoá e Ponte JK" em Inter pequena. Os textos ficam em `RODAPE["local"]`. No
+    celular, os quadros vêm depois do formulário.
+
+  Nas duas faixas, a imagem fica presa à janela, então elas mostram partes da mesma paisagem conforme a
+  página rola. Em telas de toque e no celular, ela rola junto com a faixa.
 - **Demais telas:** papel liso.
-- **Rodapé do site:** escuro e liso, com o convite final, o menu e o formulário de contato.
+- **Rodapé do site:** escuro, com o convite final, o menu, o contato, a paisagem e o formulário de
+  contato.
 
 ## Movimento
 
@@ -218,9 +251,8 @@ oliva claro. Cantos de 2px.
 - **Linha do tempo:** anda junto com a rolagem, sem tempo próprio. Ela vai de 0 a 100% enquanto
   atravessa a tela (desde que entra por baixo até chegar ao topo, ao longo de 1,1 tela de
   rolagem), e as etapas acendem e apagam em 0,4s.
-- **Cartões ao descer:** esmaecem em 0,8s, deslizando 36px do seu lado (`cubic-bezier(.2,.7,.2,1)`),
-  e os traços do desenho levam 1s cada, em sequência. Ao subir, somem em 0,45s, e os traços se
-  desfazem em 0,35s.
+- **Cartões ao descer:** esmaecem em 0,8s e sobem 40px em 1s (`cubic-bezier(.2,.7,.2,1)`), cada um
+  0,12s depois do anterior. Ao subir, somem em 0,45s.
 - **Rolagem do site:** a roda do mouse anda até um destino e desacelera ao chegar
   (`_AMORTECIMENTO = .1`). Os links internos deslizam do mesmo jeito.
 - **Transições:** 0,2–0,3s para mudanças com o mouse em cima; 0,45–0,6s para coisas que aparecem.

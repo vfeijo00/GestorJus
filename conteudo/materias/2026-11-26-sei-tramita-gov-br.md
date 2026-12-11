@@ -1,6 +1,7 @@
 ---
 titulo: SEI 5.0.6 ganha módulo compatível com o Tramita GOV.BR, que leva processos de um órgão a outro
 resumo: O Processo Eletrônico Nacional lançou a versão 4.1.2 do módulo que liga o SEI ao Tramita GOV.BR. É a primeira compatível com o SEI 5.0.6, e o ministério pede que os órgãos atualizem.
+tema: tecnologia
 fonte: MGI · Processo Eletrônico Nacional
 link: https://www.gov.br/gestao/pt-br/assuntos/gestaoeinovacao/informacoes-sistemas-e-servicos-de-gestao/processo-eletronico-nacional/noticias/pen-lanca-versao-4-1-2-do-modulo-de-integracao-do-sei-com-o-tramita-gov.br
 legenda: Mesa de trabalho com notebook, calculadora e caderno de anotações.

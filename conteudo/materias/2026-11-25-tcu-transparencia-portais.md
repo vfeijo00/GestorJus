@@ -1,6 +1,7 @@
 ---
 titulo: TCU avalia a transparência de 53 organizações federais, e a média sobe para 89,92%
 resumo: No levantamento do Programa Nacional de Transparência Pública (Acórdão 3.215/2026-Plenário), 43 órgãos e estatais foram certificados, 22 deles com o selo diamante.
+tema: gestao-publica
 fonte: TCU
 link: https://portal.tcu.gov.br/imprensa/noticias/tcu-avalia-transparencia-em-53-organizacoes-federais
 legenda: Congresso Nacional, em Brasília. O TCU auxilia o Congresso no controle externo da administração federal (art. 71 da Constituição).

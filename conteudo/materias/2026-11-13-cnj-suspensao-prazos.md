@@ -1,6 +1,7 @@
 ---
 titulo: "Prazos de novembro: os dias 12 e 13 não contam, em todo o país"
 resumo: O CNJ suspendeu a contagem por causa da instabilidade do Microsoft 365. Veja como refazer a conta dos prazos que passaram por esses dias.
+tema: processos
 fonte: CNJ · Portaria 551/2026
 link: https://atos.cnj.jus.br/atos/detalhar/7181
 legenda: Relógio na estação central de Munique.

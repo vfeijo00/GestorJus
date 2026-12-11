@@ -1,6 +1,7 @@
 ---
 titulo: "STJ: com duas intimações, o prazo conta pelo portal do tribunal, e não pelo Diário"
 resumo: O acórdão do Tema 1.180 foi publicado em 4 de dezembro. A tese vale para todo o país e muda a conferência de prazos de quem recebe a mesma intimação por dois caminhos.
+tema: processos
 fonte: STJ · Tema Repetitivo 1.180
 link: https://processo.stj.jus.br/repetitivos/temas_repetitivos/pesquisa.jsp?novaConsulta=true&tipo_pesquisa=T&cod_tema_inicial=1180&cod_tema_final=1180
 legenda: Pessoa consulta o celular diante de um notebook.

@@ -13,8 +13,8 @@ Estrutura, de cima para baixo (cada parte é uma função, para crescer aos pouc
                 que anda com a rolagem                                                 #produto
     _recursos   funcionalidades: 4 cartões numerados, com desenho, espalhados numa tela
                 só; ao descer aparecem (esquerda, direita...), ao subir somem       #recursos
-    _newsletter newsletter: notícias do mundo jurídico (com link para a fonte) e  #newsletter
-                novidades do gestorjus, num carrossel horizontal só
+    _ultimas    newsletter: as 4 últimas notícias numa grade 2 × 2 (foto e título) e o link para a
+                página da newsletter (?pagina=newsletter: _pagina_newsletter, mais abaixo)  #newsletter
     _planos     planos de uso: Teste (30 dias grátis), Individual e Equipe, sem preço #planos
     _rodape     sua foto com a frase ao lado, convite final, menu, contato e um
                 formulário (ainda sem envio)                                       #contato
@@ -44,12 +44,13 @@ import html
 import json
 import random
 import re
+import unicodedata
 from pathlib import Path
 from typing import Callable
 
 import streamlit as st
 
-from gestorjus import ASSETS, CONTEUDO, identidade
+from gestorjus import ASSETS, CONTEUDO, RAIZ, identidade
 from gestorjus.dados.config import ler_config
 
 # --------------------------------------------------------------------------- conteúdo
@@ -80,16 +81,15 @@ NAVEGACAO = (
         "itens": (
             ("O gestorjus", "Processos, prazos e acessos acompanhados num lugar.", "produto"),
             ("Funcionalidades", "Publicações, prazos, senhas, certificados e avisos.", "recursos"),
-            ("Newsletter", "Notícias do mundo jurídico e novidades do gestorjus.", "newsletter"),
         ),
     }),
     # Plataformas e bases de dados: só citadas (nome, descrição), sem link. O painel tem um botão
-    # no canto que leva à newsletter (onde ficam as novidades do gestorjus).
+    # no canto que leva às últimas atualizações do gestorjus, na newsletter.
     ("Plataformas", "recursos", {
         "titulo": "Plataformas",
         "texto": "Os sistemas e as bases de dados que o gestorjus acompanha e vai acompanhar.",
         "colunas": 4,
-        "botao": ("Ver novidades", "newsletter"),
+        "botao": ("Ver atualizações", "?pagina=newsletter#atualizacoes"),
         "itens": (
             ("SEI", "Processos administrativos nos órgãos públicos, pelo acesso externo de cada órgão e pela "
                     "extensão do gestorjus para o Chrome."),
@@ -111,6 +111,17 @@ NAVEGACAO = (
             ("Equipe", "Multiusuário, para o escritório todo.", "planos"),
         ),
     }),
+    # Newsletter: uma página só, com duas partes; o painel leva a cada uma (?pagina=newsletter#parte).
+    ("Newsletter", "?pagina=newsletter", {
+        "titulo": "Newsletter",
+        "texto": "Notícias de tecnologia, prazos e gestão pública, e o que mudou no gestorjus.",
+        "colunas": 2,
+        "itens": (
+            ("Notícias", "IA, plataformas jurídicas, prazos, processos e gestão pública.", "?pagina=newsletter#noticias"),
+            ("Últimas atualizações", "O que há de novo no gestorjus, como a extensão do SEI.",
+             "?pagina=newsletter#atualizacoes"),
+        ),
+    }),
     ("Contato", "contato", None),
 )
 
@@ -121,8 +132,10 @@ PRODUTO = {
         "e sistemas que ele usa, e mostra à equipe, todos os dias, *o que precisa de atenção*."
     ),
     "texto": (
-        "Sem abrir portal por portal: as movimentações chegam reunidas, os vencimentos de senhas e "
-        "certificados são avisados com antecedência e a mensagem ao cliente já vem redigida."
+        "Em vez de conferir sistema por sistema, o escritório passa a ter uma visão única de todos os seus "
+        "processos, judiciais e administrativos, sempre atualizada. O que mudou aparece primeiro, o histórico "
+        "fica guardado e a equipe inteira trabalha a partir da mesma informação: menos tempo procurando, "
+        "mais tempo para o trabalho jurídico."
     ),
 }
 
@@ -142,32 +155,37 @@ LINHA_DO_TEMPO = {
 
 RECURSOS = {
     "rotulo": "Funcionalidades",
-    "abertura": "Quatro rotinas que costumavam tomar a manhã inteira passam a caber numa *única leitura*.",
+    "titulo": "Quatro rotinas, *uma leitura*.",
+    "abertura": (
+        "Conferir processos, contar prazos, cuidar de senhas e certificados e avisar clientes: o que "
+        "costumava tomar a manhã inteira passa a caber numa única leitura do painel."
+    ),
+    # (título, frase do pé, cor da barra lateral). Os cartões descem em escada, do mais alto ao mais baixo.
     "itens": (
         ("Processos e publicações",
-         "O gestorjus consulta os tribunais e órgãos que o escritório usa e reúne as movimentações e "
-         "publicações do dia, sem que alguém precise abrir portal por portal."),
+         "Movimentações e publicações dos tribunais e do SEI, reunidas por processo.", "#5E6B43"),
         ("Prazos e o painel do dia",
-         "Um resumo do que mudou, do que vence e do que pede atenção hoje, visto pela equipe inteira "
-         "da mesma forma."),
+         "O que mudou, o que vence e o que pede atenção hoje, igual para a equipe inteira.", "#B9C497"),
         ("Senhas e certificados",
-         "Os acessos aos sistemas ficam guardados com criptografia, e o escritório é avisado antes que "
-         "uma senha ou um certificado digital vença."),
+         "Acessos guardados com criptografia e aviso antes de uma senha ou um certificado vencer.", "#4B4138"),
         ("Avisos aos clientes",
-         "A partir de cada movimentação, o texto do aviso ao cliente já vem redigido, pronto para "
-         "revisar e enviar por e-mail."),
+         "A cada movimentação, o aviso ao cliente já vem redigido, pronto para revisar e enviar.", "#D3CABB"),
     ),
 }
 
-# Newsletter: um carrossel só, com as matérias e as novidades do gestorjus misturadas, da mais recente
-# para a mais antiga (a ordem sai das datas). A pauta reveza três assuntos: acompanhamento de processos
-# (prazos, intimações, sistemas), direito administrativo e notícias do direito em geral.
+# Newsletter: uma página só (?pagina=newsletter), montada por _pagina_newsletter(), aberta pelo item
+# "Newsletter" do menu do topo. Primeiro as últimas notícias: as quatro mais recentes na vitrine (a foto
+# inteira com o título por cima) e as demais em grade; depois as novidades do gestorjus; no fim, a
+# inscrição por e-mail. Os cartões mostram só a foto e o título; o resto fica na página da matéria. A pauta
+# reveza os temas de TEMAS: tecnologia (IA, modelos locais, plataformas jurídicas), prazos e processos,
+# e gestão pública.
 #
 # Matérias: cada uma é um arquivo em conteudo/materias/, chamado AAAA-MM-DD-assunto.md, com um cabeçalho e o
 # texto em Markdown (## para intertítulos, **negrito**, listas com -). O cabeçalho:
 #   ---
 #   titulo: ...            (entre aspas se tiver dois-pontos)
-#   resumo: ...            (aparece no cartão e abaixo do título)
+#   resumo: ...            (o lide: aparece no cartão e abaixo do título)
+#   tema: tecnologia       (uma das chaves de TEMAS; aparece acima do título)
 #   fonte: STF · Informativo 1.237   (quem publicou a notícia original)
 #   link: https://...      (a fonte oficial, citada no fim da matéria)
 #   legenda: ...           (da foto)
@@ -176,21 +194,42 @@ RECURSOS = {
 # A foto é o arquivo de mesmo nome com .jpg (use imagens de domínio público/CC0). O cartão leva à
 # página da matéria (?materia=assunto), montada por _pagina_materia().
 #
-# Novidades do gestorjus: cartões curtos, sem página própria, na lista "novidades" abaixo.
-# Cada item: (data "AAAA-MM-DD", título, resumo).
+# Novidades do gestorjus: na lista "novidades" abaixo, a mais recente primeiro. Na newsletter, cada uma é
+# só um cartão (o primeiro print e o título); o texto, o botão e os prints ficam na página dela
+# (?novidade=slug), montada por _pagina_novidade(). "botao" é opcional: (texto, nome da configuração com
+# o link), e só aparece quando a configuração existe. "prints": (caminho a partir da raiz do projeto, legenda).
+TEMAS = {
+    "tecnologia": "Tecnologia",
+    "processos": "Prazos e processos",
+    "gestao-publica": "Gestão pública",
+}
 NEWSLETTER = {
-    "rotulo": "Newsletter",
-    "abertura": "Notícias do *mundo do direito* e do acompanhamento de processos.",
+    "rotulo": "gestorjus",
+    "titulo": "Newsletter",
+    "noticias": "Notícias",
+    "vitrine": 4,  # quantas notícias vão para a vitrine do alto (as demais, na grade de 3 colunas)
+    "novidades_titulo": "Últimas atualizações",
+    "inscricao": "Receba as matérias *no seu e-mail*.",
+    # Na página inicial: as últimas notícias numa grade 2 × 2, com o link para a página da newsletter.
+    "inicio_rotulo": "Newsletter",
+    "inicio_titulo": "Últimas notícias",
+    "inicio_quantas": 4,
+    "inicio_link": "Ver todas as notícias",
     "novidades": (
-        ("2026-12-10", "Extensão do SEI para o Chrome",
-         "Com um clique, os andamentos de um processo aberto no SEI vão para o painel do escritório. O link de "
-         "instalação está no rodapé desta página e no app, em Configurações › Extensão do SEI."),
-        ("2026-12-01", "Resumo do dia com inteligência artificial",
-         "Em estudo: um resumo em linguagem simples das movimentações do dia, com destaque para o que pede ação."),
-        ("2026-11-18", "Novos conectores: DataJud, DJEN e Conecta TCU",
-         "Previstos para as próximas versões, para ampliar o acompanhamento além do SEI."),
-        ("2026-10-08", "Tribunais de Contas dos Estados no roteiro",
-         "Os TCEs entram na fila de integração, começando pelos mais usados pelos escritórios."),
+        {
+            "slug": "extensao-sei",  # endereço da página: ?novidade=extensao-sei
+            "data": "2026-12-10",
+            "titulo": "Extensão do SEI para o Chrome",
+            "resumo": ("Com um clique, os andamentos de um processo aberto no SEI vão para o painel do escritório. "
+                       "A extensão também está no app, em Configurações › Extensão do SEI."),
+            "botao": ("Instalar a extensão", "EXTENSAO_SEI_URL"),
+            "prints": (
+                ("loja_chrome/1-enviar.png", "No processo aberto no SEI, um clique envia os andamentos."),
+                ("loja_chrome/2-enviado.png", "Pronto: sem copiar e colar, em até 30 segundos."),
+                ("loja_chrome/3-nao-cadastrado.png", "Avisa quando o processo ainda não está no painel."),
+                ("loja_chrome/4-conectar.png", "A conexão com o escritório é feita uma vez, com um código curto."),
+            ),
+        },
     ),
 }
 _PASTA_MATERIAS = CONTEUDO / "materias"
@@ -245,6 +284,8 @@ RODAPE = {
     "frase": ("Com o gestorjus, busco garantir a praticidade e produtividade da engenharia "
               "como diferencial estratégico para os escritórios que querem um operacional eficiente."),
     # Coluna "Contato": (texto que aparece, link). O e-mail abre o programa de e-mail; o telefone, a discagem.
+    # Embaixo dos dois quadros de fotos do rodapé (assets/rodape_brasilia.png e assets/rodape_ponte.png).
+    "local": ("Brasília - DF", "Lago Paranoá e Ponte JK"),
     "contatos": (
         ("viniciusfeijo360@gmail.com", "mailto:viniciusfeijo360@gmail.com"),
         ("(61) 99996-0088", "tel:+5561999960088"),
@@ -265,7 +306,7 @@ RODAPE = {
     "menu": (
         ("O gestorjus", "produto"),
         ("Funcionalidades", "recursos"),
-        ("Newsletter", "newsletter"),
+        ("Newsletter", "?pagina=newsletter"),
         ("Planos de uso", "planos"),
         ("Contato", "contato"),
     ),
@@ -369,11 +410,13 @@ def _estilo() -> None:
     # st.html com só <style> vai para fora do fluxo da página, sem deixar espaço em branco.
     seta = _uri_svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 8"><path d="M1 1.5l5 5 5-5" fill="none" '
                     f'stroke="{c["claro"]}" stroke-width="1.2"/></svg>')  # setinha do campo de escolha
+    seta_tinta = _uri_svg('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 8"><path d="M1 1.5l5 5 5-5" '
+                          f'fill="none" stroke="{c["tinta"]}" stroke-width="1.2"/></svg>')  # o mesmo, no papel
     st.html(f"""<style>
     @import url('{identidade.URL_FONTES}');
 
-    .stApp:has(.st-key-site_abertura, .st-key-site_materia) {{ background:{c["papel"]}; }}
-    .block-container:has(.st-key-site_abertura, .st-key-site_materia) {{
+    .stApp:has(.st-key-site_abertura, .st-key-site_materia, .st-key-site_newsletter) {{ background:{c["papel"]}; }}
+    .block-container:has(.st-key-site_abertura, .st-key-site_materia, .st-key-site_newsletter) {{
         --gj-chumbo:{c["chumbo"]}; --gj-papel:{c["papel"]}; --gj-tinta:{c["tinta"]}; --gj-destaque:{c["destaque"]};
         --gj-linha:{c["linha"]}; --gj-escuro:{c["escuro"]}; --gj-claro:{c["claro"]}; --gj-margem:3rem;
         --gj-serifa:'Newsreader', Georgia, serif; --gj-sans:'Inter', 'Helvetica Neue', Arial, sans-serif;
@@ -383,7 +426,7 @@ def _estilo() -> None:
     /* Os blocos de estilo feitos com st.markdown (streamlit_app.py, telas_acesso.py) não têm altura,
        mas cada um soma o espaçamento entre elementos e empurraria a 1ª tela para baixo.
        Escondidos, os estilos continuam valendo. */
-    .block-container:has(.st-key-site_abertura, .st-key-site_materia) .stElementContainer:has(> .stMarkdown
+    .block-container:has(.st-key-site_abertura, .st-key-site_materia, .st-key-site_newsletter) .stElementContainer:has(> .stMarkdown
         [data-testid="stMarkdownContainer"] > style:only-child) {{ display:none; }}
 
     /* Partes que vão de ponta a ponta da janela, mesmo dentro da coluna central. */
@@ -391,8 +434,8 @@ def _estilo() -> None:
         max-width:none; margin-left:calc(50% - 50vw); }}
 
     /* ---------- 1ª tela */
-    .st-key-site_abertura {{ position:relative; overflow:hidden; min-height:100vh; min-height:100svh;
-        padding:0 var(--gj-margem); gap:0; color:var(--gj-chumbo); }}
+    .st-key-site_abertura {{ --gj-faixa:clamp(150px, 31vh, 360px); position:relative; overflow:hidden; min-height:100vh;
+        min-height:100svh; padding:0 var(--gj-margem) var(--gj-faixa); gap:0; color:var(--gj-chumbo); }}
     /* O Streamlit posiciona os contêineres dos elementos; soltos, o fundo e os painéis do menu se
        medem pela 1ª tela e pela barra inteiras. */
     .st-key-site_abertura .stElementContainer:has(.gj-heroi),
@@ -400,10 +443,24 @@ def _estilo() -> None:
     .st-key-site_topo .stElementContainer:has(.gj-barra),
     .st-key-site_topo .stElementContainer:has(.gj-barra) > * {{ position:static !important; }}
     .gj-ancora-topo {{ position:absolute; top:0; left:0; }}
-    .st-key-site_abertura .stElementContainer:has(.gj-heroi) {{ flex:1; display:flex; align-items:center; }}
-    .gj-heroi {{ position:relative; z-index:1; width:100%; padding:2rem 0 calc(5rem + 6vh);
+    .st-key-site_abertura .stElementContainer:has(.gj-heroi) {{ flex:1; display:flex; align-items:flex-end; }}
+    .gj-heroi {{ position:relative; z-index:1; width:100%; padding:2rem 0 clamp(1.8rem, 5vh, 3.2rem);
         --gj-simbolo-alt:clamp(96px, 17vh, 168px); }}
     .gj-heroi-marca {{ display:flex; align-items:center; gap:clamp(1rem, 2vw, 1.8rem); }}
+
+    /* Paisagem (assets/paisagem.png, foto aérea em duas cores): aparece só em duas faixas de ponta a
+       ponta, o pé da 1ª tela e o fundo dos cartões de "Funcionalidades". Fica presa à janela
+       (background-attachment: fixed), então as duas faixas são janelas para a mesma imagem. */
+    .gj-paisagem {{ background:#1C231A url("{_paisagem()}") center / cover no-repeat fixed; }}
+    .gj-paisagem-heroi {{ position:absolute; left:0; right:0; bottom:0; height:var(--gj-faixa); z-index:0; }}
+    /* Na abertura, a 1ª tela fica inteira em sálvia enquanto a logo se forma e vai para a esquerda; só
+       depois (0,8s após gj-movida, o tempo do deslocamento) a faixa se abre de baixo para cima, como uma
+       janela. Num novo carregamento do app a classe já está no body e a faixa aparece aberta. */
+    .gj-paisagem-heroi {{ clip-path:inset(100% 0 0 0); }}
+    body.gj-movida .gj-paisagem-heroi {{ clip-path:inset(0 0 0 0); transition:clip-path 1.1s cubic-bezier(.7,0,.2,1) .8s; }}
+    @media (prefers-reduced-motion: reduce) {{ body.gj-movida .gj-paisagem-heroi {{ transition:none; }} }}
+    /* telas de toque (o iOS ignora o "fixed") e celular: a imagem rola com a faixa */
+    @media (hover:none), (max-width:900px) {{ .gj-paisagem {{ background-attachment:scroll; }} }}
     .gj-heroi-simbolo {{ flex:none; height:var(--gj-simbolo-alt); width:calc(var(--gj-simbolo-alt) * {m["simbolo_proporcao"]:.4f});
         visibility:hidden; transform:var(--gj-ini, none); transform-origin:50% 50%; }}
     .gj-heroi-simbolo svg {{ display:block; width:100%; height:100%; }}
@@ -578,39 +635,45 @@ def _estilo() -> None:
     .gj-cabeca {{ display:grid; grid-template-columns:1fr 3fr; gap:2rem; margin-bottom:clamp(3rem, 8vh, 5rem); }}
     .gj-cabeca .gj-frase {{ font-size:clamp(30px, 3.2vw, 48px); max-width:19em; }}
 
-    /* Funcionalidades: rótulo, frase e os 4 cartões numa grade de 12 colunas, espalhados em
-       zigue-zague para caber numa tela: 1 sob o rótulo, 2 à direita, 3 no meio, 4 no canto. */
-    .gj-secao.gj-rotinas {{ padding-top:clamp(4rem, 9vh, 6rem); display:grid; grid-template-columns:repeat(12, minmax(0, 1fr));
-        grid-auto-rows:3.6rem; column-gap:1.5rem; }}
-    .gj-rotinas > .gj-rotulo {{ grid-column:1 / 4; grid-row:1; margin:0; }}
-    .gj-rotinas > .gj-frase {{ grid-column:4 / 13; grid-row:1 / 4; font-size:clamp(30px, 3.2vw, 48px); max-width:19em; }}
-    .gj-cartao {{ position:relative; align-self:start; background:{c["papel_claro"]}; border:1px solid var(--gj-linha); }}
-    .gj-cartao.c1 {{ grid-column:1 / 4; grid-row:2 / 7; }}
-    .gj-cartao.c2 {{ grid-column:7 / 10; grid-row:4 / 9; }}
-    .gj-cartao.c3 {{ grid-column:4 / 7; grid-row:7 / 12; }}
-    .gj-cartao.c4 {{ grid-column:10 / 13; grid-row:9 / 14; }}
-    .gj-cartao-num {{ position:absolute; top:0; left:1rem; transform:translateY(-55%); padding:0 .18em; background:var(--gj-papel);
-        font:200 40px/1 var(--gj-serifa); color:var(--gj-destaque); font-variation-settings:'opsz' 72; }}
-    .gj-cartao-arte {{ aspect-ratio:2 / 1; display:grid; place-items:center; border-bottom:1px solid var(--gj-linha);
-        background:linear-gradient(180deg, #DCE1D9 0%, #E5E9E1 100%); }}
-    .gj-cartao-arte img, .gj-cartao-arte svg {{ display:block; width:76%; height:auto; }}
-    .gj-cartao-texto {{ padding:1rem 1.15rem 1.15rem; }}
-    .gj-cartao-texto h3 {{ font:300 clamp(18px, 1.5vw, 21px)/1.2 var(--gj-sans) !important; letter-spacing:-.01em;
-        color:var(--gj-tinta) !important; margin:0 0 .4rem !important; padding:0 !important; }}
-    .gj-cartao-texto .gj-corpo {{ font-size:14px; line-height:1.45; }}
+    /* Funcionalidades: o título grande à esquerda e o texto à direita; embaixo, quatro cartões altos,
+       lado a lado, que descem em escada (os pés alinhados, os topos cada vez mais baixos). Cada um tem uma
+       barra de cor à esquerda, uma cantoneira fina no canto de cima, o título grande no alto e a frase no pé. */
+    .gj-secao.gj-rotinas {{ padding-top:clamp(4rem, 9vh, 6rem); }}
+    .gj-rotinas-cabeca {{ display:grid; grid-template-columns:minmax(0, 1.55fr) minmax(0, 1fr); gap:2rem 4rem;
+        align-items:start; margin-bottom:clamp(3rem, 9vh, 6.5rem); }}
+    .gj-rotinas-cabeca .gj-rotulo {{ margin:0 0 .9rem; }}
+    .gj-rotinas-cabeca h2 {{ font:200 clamp(48px, 6.4vw, 96px)/.98 var(--gj-serifa) !important; letter-spacing:-.025em;
+        color:var(--gj-tinta) !important; margin:0 !important; padding:0 !important; }}
+    .gj-rotinas-cabeca h2 em {{ font-style:italic; font-weight:300; }}
+    .gj-rotinas-cabeca > p.gj-corpo {{ font-size:clamp(16px, 1.25vw, 18.5px); line-height:1.5; margin:clamp(1.9rem, 4.2vw, 3.6rem) 0 0;
+        max-width:30em; }}
+    .gj-cartoes {{ position:relative; z-index:0; display:grid; grid-template-columns:repeat(4, minmax(0, 1fr));
+        gap:clamp(1rem, 2vw, 1.9rem); align-items:end; padding:clamp(2.5rem, 6vh, 4rem) 0; }}
+    .gj-cartoes > .gj-paisagem {{ position:absolute; z-index:-1; top:0; bottom:0; left:calc(50% - 50vw); width:100vw; }}
+    .gj-cartao {{ --i:0; position:relative; display:flex; flex-direction:column; justify-content:space-between; gap:2.4rem;
+        min-height:var(--alt); padding:clamp(1.6rem, 2.2vw, 2.2rem) clamp(1.3rem, 2vw, 2rem) clamp(1.5rem, 2vw, 2rem) calc(clamp(1.3rem, 2vw, 2rem) + 6px);
+        background:{c["papel_claro"]}; box-shadow:inset 6px 0 0 var(--barra); }}
+    .gj-cartao::after {{ content:''; position:absolute; top:1.3rem; right:1.3rem; width:14px; height:14px;
+        border-top:1px solid var(--gj-linha); border-right:1px solid var(--gj-linha); }}
+    .gj-cartao h3 {{ font:300 clamp(30px, 2.7vw, 44px)/1.04 var(--gj-serifa) !important; letter-spacing:-.02em;
+        color:var(--gj-tinta) !important; margin:0 !important; padding:0 1.2rem 0 0 !important; }}
+    .gj-cartao p {{ font:300 15px/1.45 var(--gj-sans); color:var(--gj-tinta); margin:0; }}
+    .gj-cartao:nth-of-type(1) {{ --alt:31rem; }}
+    .gj-cartao:nth-of-type(2) {{ --alt:26.5rem; --i:1; }}
+    .gj-cartao:nth-of-type(3) {{ --alt:22rem; --i:2; }}
+    .gj-cartao:nth-of-type(4) {{ --alt:17.5rem; --i:3; }}
+    @media (max-width:1200px) {{
+        .gj-cartoes {{ grid-template-columns:repeat(2, minmax(0, 1fr)); align-items:start; }}
+        .gj-cartao {{ --alt:19rem !important; }}
+        .gj-cartao:nth-of-type(even) {{ margin-top:4rem; }}
+        .gj-cartao:nth-of-type(n+3) {{ margin-top:-2rem; }}
+        .gj-cartao:nth-of-type(4) {{ margin-top:2rem; }} }}
 
-    /* Ao descer, cada cartão esmaece vindo do seu lado e o desenho se faz traço por traço; ao subir,
-       ele some e o desenho se desfaz. Só com o script rodando (body.gj-js); sem ele, tudo já aparece. */
-    body.gj-js .gj-revelar {{ opacity:0; transition:opacity .45s ease, transform .45s ease; }}
-    body.gj-js .gj-revelar.esq {{ transform:translateX(-36px); }}
-    body.gj-js .gj-revelar.dir {{ transform:translateX(36px); }}
+    /* Ao descer, cada cartão sobe e esmaece, um pouco depois do anterior; ao subir, ele some. Só com o
+       script rodando (body.gj-js); sem ele, tudo já aparece. */
+    body.gj-js .gj-revelar {{ opacity:0; transform:translateY(40px); transition:opacity .45s ease, transform .45s ease; }}
     body.gj-js .gj-revelar.gj-visivel {{ opacity:1; transform:none;
-        transition:opacity .8s ease, transform .9s cubic-bezier(.2,.7,.2,1); }}
-    body.gj-js .gj-revelar .gj-t {{ stroke-dasharray:1; stroke-dashoffset:1; transition:stroke-dashoffset .35s ease; }}
-    body.gj-js .gj-revelar .gj-f {{ opacity:0; transition:opacity .3s ease; }}
-    body.gj-js .gj-revelar.gj-visivel .gj-t {{ stroke-dashoffset:0;
-        transition:stroke-dashoffset 1s cubic-bezier(.45,0,.2,1) calc(var(--d, 0s) + .2s); }}
-    body.gj-js .gj-revelar.gj-visivel .gj-f {{ opacity:1; transition:opacity .6s ease calc(var(--d, 0s) + .2s); }}
+        transition:opacity .8s ease calc(var(--i, 0) * .12s), transform 1s cubic-bezier(.2,.7,.2,1) calc(var(--i, 0) * .12s); }}
     @media (prefers-reduced-motion: reduce) {{
         body.gj-js .gj-revelar, body.gj-js .gj-revelar * {{ transition:none !important; }} }}
 
@@ -696,6 +759,138 @@ def _estilo() -> None:
     .gj-inscricao input:focus {{ border-bottom-color:var(--gj-tinta); }}
     .gj-inscricao .gj-botao {{ background:transparent; cursor:pointer; border-radius:0; }}
 
+    /* Página da newsletter (?pagina=newsletter): uma página só, no formato das páginas de "insights"
+       dos grandes escritórios. Primeiro as últimas notícias: a vitrine com as quatro mais recentes (a foto
+       inteira, com o título por cima) e um tracinho por notícia embaixo; depois as demais, em grade. Em seguida
+       as novidades do gestorjus, também em cartões, e, no fim, a inscrição por e-mail. Em todo cartão,
+       só a foto e o título: o resto fica na página da matéria ou da novidade. */
+    .st-key-site_newsletter {{ width:100%; padding-bottom:0; gap:0; }}
+    .gj-jornal-cabeca {{ margin-bottom:clamp(2.2rem, 6vh, 3.6rem); }}
+    .gj-jornal-cabeca .gj-rotulo {{ margin-bottom:.6rem; }}
+    .gj-jornal-cabeca h1 {{ font:200 clamp(52px, 7.5vw, 104px)/1 var(--gj-serifa) !important; letter-spacing:-.025em;
+        color:var(--gj-tinta) !important; margin:0 !important; padding:0 !important; }}
+    .gj-jornal-titulo {{ display:flex; justify-content:space-between; align-items:baseline; gap:1rem; margin:0 0 1.6rem;
+        padding-top:1.1rem; border-top:1px solid var(--gj-linha); }}
+    .gj-jornal-titulo h2 {{ font:italic 400 clamp(26px, 2.4vw, 34px)/1.1 var(--gj-serifa) !important;
+        color:var(--gj-tinta) !important; margin:0 !important; padding:0 !important; }}
+    .gj-jornal-titulo span {{ font:400 11.5px/1 var(--gj-sans); letter-spacing:.08em; text-transform:uppercase; opacity:.7; }}
+    .gj-meta {{ display:flex; flex-wrap:wrap; gap:.3rem .7rem; margin:0 0 .9rem; font:400 11.5px/1.2 var(--gj-sans);
+        letter-spacing:.08em; text-transform:uppercase; color:var(--gj-tinta); }}
+    .gj-meta b {{ display:inline-flex; align-items:center; gap:.5rem; font-weight:500; color:var(--gj-destaque); }}
+    .gj-meta b img {{ height:15px; width:auto; }}
+    .gj-meta time {{ opacity:.7; }}
+    /* Página inicial: as últimas notícias numa grade 2 × 2, cada uma só com a foto e o título por cima
+       (com um traço curto embaixo), separadas por um fio; o link para a newsletter fica centrado embaixo. */
+    .gj-ultimas-cabeca {{ margin:0 0 1.8rem; }}
+    .gj-ultimas-cabeca .gj-rotulo {{ margin-bottom:.5rem; }}
+    .gj-ultimas-cabeca h2 {{ font:300 clamp(30px, 3vw, 44px)/1.1 var(--gj-serifa) !important; letter-spacing:-.012em;
+        color:var(--gj-tinta) !important; margin:0 !important; padding:0 !important; }}
+    .gj-ultimas-grade {{ display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:3px; }}
+    a.gj-ultima {{ position:relative; display:flex; align-items:flex-end; aspect-ratio:16 / 9; overflow:hidden;
+        background:var(--gj-escuro); color:var(--gj-claro) !important; text-decoration:none !important; }}
+    .gj-ultima img {{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transition:transform .9s ease; }}
+    a.gj-ultima:hover img {{ transform:scale(1.04); }}
+    .gj-ultima::after {{ content:''; position:absolute; inset:0; pointer-events:none;
+        background:linear-gradient(0deg, rgba(40,48,38,.9) 0%, rgba(40,48,38,.45) 38%, rgba(40,48,38,.05) 70%); }}
+    .gj-ultima h3 {{ position:relative; z-index:1; max-width:30em; margin:0 !important;
+        padding:0 clamp(1.2rem, 2.4vw, 2rem) clamp(1.3rem, 2.6vw, 2.1rem) !important;
+        font:400 clamp(19px, 1.6vw, 24px)/1.2 var(--gj-serifa) !important; color:var(--gj-claro) !important; }}
+    .gj-ultima h3::after {{ content:''; display:block; width:28px; height:2px; margin-top:.75rem; background:#B9C497;
+        transition:width .3s ease; }}
+    a.gj-ultima:hover h3::after {{ width:56px; }}
+    .gj-ultimas-pe {{ text-align:center; margin-top:1.8rem; }}
+    .gj-ultimas-pe a {{ font:500 12px/1 var(--gj-sans); letter-spacing:.09em; text-transform:uppercase;
+        color:var(--gj-destaque) !important; text-decoration:none !important; }}
+    .gj-ultimas-pe a::after {{ content:' ›'; font-size:15px; }}
+    .gj-ultimas-pe a:hover {{ text-decoration:underline !important; text-underline-offset:4px; }}
+    /* busca e filtros das notícias: campo de texto, temas como abas e período; com algum filtro ligado,
+       a vitrine e a grade dão lugar à grade de resultados */
+    .gj-busca {{ display:grid; grid-template-columns:minmax(14rem, 1.1fr) auto minmax(10rem, .5fr); gap:1.2rem 2.4rem;
+        align-items:end; margin:0 0 2.2rem; }}
+    .gj-busca label {{ display:flex; flex-direction:column; gap:.35rem; margin:0; }}
+    .gj-busca label > span, .gj-busca-temas > span {{ font:400 11px/1 var(--gj-sans); letter-spacing:.08em;
+        text-transform:uppercase; color:var(--gj-tinta); opacity:.65; }}
+    .gj-busca input, .gj-busca select {{ box-sizing:border-box; width:100%; background:transparent; border:0; border-radius:0;
+        border-bottom:1px solid rgba(75,65,56,.35); padding:.5rem 0; font:300 16px/1.4 var(--gj-sans);
+        color:var(--gj-tinta); outline:none; box-shadow:none; }}
+    .gj-busca input:focus, .gj-busca select:focus {{ border-bottom-color:var(--gj-destaque); }}
+    .gj-busca input::placeholder {{ color:var(--gj-tinta); opacity:.45; }}
+    .gj-busca select {{ appearance:none; -webkit-appearance:none; cursor:pointer; padding-right:1.4rem;
+        background:url("{seta_tinta}") no-repeat right .1rem center / 11px 8px; }}
+    .gj-busca-temas {{ display:flex; flex-direction:column; gap:.35rem; }}
+    .gj-busca-temas div {{ display:flex; flex-wrap:wrap; gap:.2rem 1.4rem; }}
+    .gj-busca-temas button {{ all:unset; cursor:pointer; padding:.55rem 0 .5rem; border-bottom:2px solid transparent;
+        font:400 12.5px/1.2 var(--gj-sans); letter-spacing:.06em; text-transform:uppercase; color:var(--gj-tinta);
+        opacity:.6; transition:opacity .2s ease, border-color .2s ease; white-space:nowrap; }}
+    .gj-busca-temas button:hover {{ opacity:1; }}
+    .gj-busca-temas button.ativo {{ opacity:1; font-weight:500; border-bottom-color:var(--gj-destaque); }}
+    .gj-busca-resultado[hidden], .gj-jornal-padrao[hidden], .gj-busca-vazio[hidden] {{ display:none !important; }}
+    .gj-busca-conta {{ display:flex; justify-content:space-between; align-items:baseline; gap:1rem; margin:0 0 1.6rem;
+        font:400 11.5px/1 var(--gj-sans); letter-spacing:.08em; text-transform:uppercase; color:var(--gj-tinta); }}
+    .gj-busca-conta button {{ all:unset; cursor:pointer; color:var(--gj-destaque); font-weight:500; }}
+    .gj-busca-conta button:hover {{ text-decoration:underline; text-underline-offset:3px; }}
+    .gj-busca-resultado .gj-jornal-grade {{ margin-top:0; }}
+    .gj-busca-resultado .gj-jornal-cartao[hidden] {{ display:none; }}
+    .gj-busca-vazio {{ font:300 clamp(22px, 2vw, 28px)/1.3 var(--gj-serifa); color:var(--gj-tinta); opacity:.8; margin:1rem 0 0; }}
+    /* vitrine: um destaque por vez, de largura inteira, que corre para o lado */
+    .gj-vitrine-trilho {{ display:flex; overflow-x:auto; scroll-snap-type:x mandatory; scroll-behavior:smooth;
+        scrollbar-width:none; overscroll-behavior-x:contain; }}
+    .gj-vitrine-trilho::-webkit-scrollbar {{ display:none; }}
+    a.gj-slide {{ position:relative; flex:0 0 100%; scroll-snap-align:start; display:flex; align-items:flex-end;
+        aspect-ratio:21 / 9; min-height:420px; overflow:hidden; background:var(--gj-escuro);
+        color:var(--gj-claro) !important; text-decoration:none !important; }}
+    .gj-slide img {{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transition:transform .9s ease; }}
+    a.gj-slide:hover img {{ transform:scale(1.025); }}
+    .gj-slide::after {{ content:''; position:absolute; inset:0; pointer-events:none;
+        background:linear-gradient(0deg, rgba(40,48,38,.93) 0%, rgba(40,48,38,.6) 36%, rgba(40,48,38,0) 72%); }}
+    .gj-slide-texto {{ position:relative; z-index:1; max-width:50rem; padding:clamp(1.6rem, 4vw, 3.4rem); }}
+    .gj-slide .gj-meta, .gj-slide .gj-meta b {{ color:var(--gj-claro); }}
+    .gj-slide h2 {{ font:300 clamp(30px, 3.6vw, 54px)/1.06 var(--gj-serifa) !important; letter-spacing:-.015em;
+        color:var(--gj-claro) !important; margin:0 0 1rem !important; padding:0 !important; }}
+    .gj-slide p:not(.gj-meta) {{ font:300 clamp(16px, 1.3vw, 19px)/1.5 var(--gj-sans); color:var(--gj-claro);
+        opacity:.9; margin:0; max-width:40em; }}
+    a.gj-slide:hover h2, a.gj-jornal-cartao:hover h3 {{ text-decoration:underline; text-underline-offset:.15em;
+        text-decoration-thickness:1px; }}
+    /* seletores da vitrine: só um tracinho por notícia, sem número nem título; o da vista fica verde-oliva */
+    .gj-vitrine-indice {{ display:flex; gap:.55rem; margin-top:.9rem; }}
+    .gj-vitrine-indice button {{ all:unset; box-sizing:border-box; cursor:pointer; width:2.6rem; padding:.6rem 0; }}
+    .gj-vitrine-indice button::before {{ content:''; display:block; height:2px; background:rgba(75,65,56,.22);
+        transition:background-color .25s ease; }}
+    .gj-vitrine-indice button:hover::before {{ background:rgba(75,65,56,.5); }}
+    .gj-vitrine-indice button.ativo::before {{ background:var(--gj-destaque); }}
+    .gj-vitrine-indice button:focus-visible {{ outline:1px solid var(--gj-destaque); outline-offset:2px; }}
+    /* as demais notícias, em grade: foto e lide */
+    .gj-jornal-grade {{ display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:2.8rem 1.8rem;
+        margin-top:clamp(3rem, 7vh, 4.5rem); }}
+    a.gj-jornal-cartao {{ display:flex; flex-direction:column; color:var(--gj-tinta) !important; text-decoration:none !important; }}
+    .gj-jornal-cartao img {{ display:block; width:100%; aspect-ratio:3 / 2; object-fit:cover; margin-bottom:1.1rem;
+        transition:opacity .25s ease; }}
+    a.gj-jornal-cartao:hover img {{ opacity:.88; }}
+    .gj-jornal-cartao h3 {{ font:300 clamp(22px, 1.85vw, 28px)/1.18 var(--gj-serifa) !important; letter-spacing:-.01em;
+        color:var(--gj-tinta) !important; margin:0 0 .65rem !important; padding:0 !important; }}
+    .gj-jornal-novidades {{ margin-top:clamp(4.5rem, 11vh, 7rem); }}
+    .gj-jornal-noticias, .gj-jornal-novidades {{ scroll-margin-top:1.5rem; }}
+    .gj-jornal-novidades .gj-jornal-grade {{ margin-top:0; }}
+    .gj-jornal-novidades .gj-jornal-cartao img {{ aspect-ratio:16 / 10; border:1px solid var(--gj-linha); }}
+    /* página de uma novidade: os prints um embaixo do outro, com legenda */
+    .gj-novidade-prints figure {{ margin:0 0 2.4rem; }}
+    .gj-novidade-prints img {{ display:block; width:100%; height:auto; border:1px solid var(--gj-linha);
+        box-shadow:0 14px 30px -24px rgba(47,52,47,.55); }}
+    .gj-novidade-prints figcaption {{ font:300 14px/1.45 var(--gj-sans); color:var(--gj-tinta); opacity:.8; margin-top:.7rem; }}
+    .gj-novidade-acao {{ margin:2.2rem 0 0; }}
+    .gj-novidade-prints {{ margin-top:2.6rem; }}
+    .gj-jornal-faixa {{ margin-top:clamp(4.5rem, 11vh, 7rem); width:100vw; margin-left:calc(50% - 50vw);
+        background:var(--gj-escuro); color:var(--gj-claro); }}
+    .gj-jornal-faixa-dentro {{ box-sizing:border-box; max-width:1440px; margin:0 auto; display:flex; flex-wrap:wrap;
+        justify-content:space-between; align-items:flex-end; gap:2rem; padding:clamp(3rem, 9vh, 5rem) var(--gj-margem); }}
+    .gj-jornal-faixa .gj-frase {{ font-size:clamp(28px, 2.8vw, 42px); max-width:15em; color:var(--gj-claro); }}
+    .gj-jornal-faixa .gj-inscricao span {{ color:var(--gj-claro); }}
+    .gj-jornal-faixa .gj-inscricao input {{ color:var(--gj-claro); border-bottom-color:rgba(242,236,225,.45); }}
+    .gj-jornal-faixa .gj-inscricao .gj-botao {{ color:var(--gj-claro) !important; border-color:var(--gj-claro); }}
+    .gj-jornal-faixa .gj-inscricao .gj-botao:hover {{ background:var(--gj-claro); color:var(--gj-escuro) !important; }}
+    .gj-materia-mais .gj-rotulo a {{ float:right; font:400 11.5px/1.6 var(--gj-sans); font-style:normal; letter-spacing:.08em;
+        text-transform:uppercase; color:var(--gj-destaque) !important; text-decoration:none !important; }}
+
     /* Planos de uso: três cartões lado a lado, sem preço; o Teste vem com fundo oliva claro. */
     .gj-planos {{ display:grid; grid-template-columns:repeat(3, 1fr); gap:1.5rem; }}
     .gj-plano {{ display:flex; flex-direction:column; padding:1.8rem 1.7rem 1.7rem; background:{c["papel_claro"]};
@@ -737,6 +932,22 @@ def _estilo() -> None:
     .gj-rodape-colunas a, .gj-rodape-colunas p {{ display:block; font:300 15px/1.65 var(--gj-sans); color:var(--gj-claro) !important;
         text-decoration:none !important; margin:0; }}
     .gj-rodape-colunas a:hover {{ text-decoration:underline !important; text-underline-offset:3px; }}
+    /* A paisagem ocupa o vão sob Menu e Contato, até o pé do formulário, ao lado. */
+    .gj-rodape-menu {{ grid-column:1; grid-row:1; }}
+    .gj-rodape-contato {{ grid-column:2; grid-row:1; }}
+    #contato.gj-coluna {{ grid-column:3; grid-row:1 / span 2; }}
+    /* Sob Menu e Contato, até o pé do formulário: dois quadros com fotos paradas, enquadradas. O da
+       esquerda, maior, ocupa a altura toda; o da direita, a metade de cima, com o lugar escrito embaixo.
+       As fotos ficam soltas (position:absolute) para não esticarem a linha da grade. */
+    .gj-rodape-fotos {{ grid-column:1 / 3; grid-row:2; margin-top:1rem; min-height:14rem; display:grid;
+        grid-template-columns:minmax(0, 1.87fr) minmax(0, 1fr); grid-template-rows:minmax(0, 1.05fr) minmax(0, 1fr); column-gap:1rem; }}
+    .gj-rodape-foto {{ position:relative; overflow:hidden; }}
+    .gj-rodape-foto img {{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; display:block; }}
+    .gj-rodape-foto.grande {{ grid-column:1; grid-row:1 / 3; }}
+    .gj-rodape-foto.ponte {{ grid-column:2; grid-row:1; }}
+    .gj-rodape-colunas p.gj-rodape-local {{ grid-column:2; grid-row:2; padding-top:1rem; }}
+    .gj-rodape-local b {{ display:block; font:italic 500 19px/1.2 var(--gj-serifa); color:var(--gj-claro); margin-bottom:.3rem; }}
+    .gj-rodape-local span {{ display:block; font:300 13.5px/1.45 var(--gj-sans); color:rgba(242,236,225,.68); }}
     /* No começo do rodapé: a foto grande e, ao lado, a frase em itálico, com o nome e a profissão no pé. */
     .gj-pessoa {{ display:grid; grid-template-columns:minmax(220px, 25%) 1fr; gap:clamp(2.5rem, 6vw, 6rem); align-items:center;
         padding-bottom:clamp(4rem, 10vh, 6.5rem); margin-bottom:clamp(4rem, 10vh, 6.5rem);
@@ -781,8 +992,9 @@ def _estilo() -> None:
     .gj-legal a {{ color:inherit !important; text-decoration:none !important; }}
     .gj-legal a:hover {{ color:var(--gj-claro) !important; text-decoration:underline !important; text-underline-offset:3px; }}
 
+    @media (max-width:1200px) {{ .gj-jornal-grade {{ grid-template-columns:repeat(2, minmax(0, 1fr)); }} }}
     @media (max-width:900px) {{
-        .block-container:has(.st-key-site_abertura, .st-key-site_materia) {{ --gj-margem:1.25rem; }}
+        .block-container:has(.st-key-site_abertura, .st-key-site_materia, .st-key-site_newsletter) {{ --gj-margem:1.25rem; }}
         .gj-nav {{ display:none; }}
         .gj-barra {{ gap:1rem; }}
         .gj-marca img {{ height:36px; }}
@@ -795,6 +1007,11 @@ def _estilo() -> None:
         .st-key-site_topo_criar {{ display:none !important; }}  /* no topo do celular: Entrar e Testar */
         .gj-planos {{ grid-template-columns:1fr; }}
         .gj-noticia {{ flex-basis:82vw; min-height:320px; }}
+        a.gj-slide {{ aspect-ratio:auto; min-height:480px; }}
+        .gj-slide::after {{ background:linear-gradient(0deg, rgba(40,48,38,.95) 0%, rgba(40,48,38,.75) 55%, rgba(40,48,38,.2) 100%); }}
+        .gj-jornal-grade {{ grid-template-columns:1fr; }}
+        .gj-busca {{ grid-template-columns:1fr; gap:1.4rem; }}
+        .gj-ultimas-grade {{ grid-template-columns:1fr; }}
         .gj-painel-itens {{ --gj-cols:2; }}
         .gj-carrossel::before, .gj-carrossel::after {{ width:6vw; }}
         .gj-tempo-trilho {{ height:auto; display:flex; flex-direction:column; gap:1.3rem; padding-left:2.4rem; }}
@@ -806,12 +1023,17 @@ def _estilo() -> None:
         .gj-etapa time, .gj-etapa b {{ position:static; }}
         .gj-etapa time {{ width:4.2rem; flex:none; }}
         .gj-etapa i {{ left:-1.8rem; top:.55rem; }}
-        .gj-secao.gj-rotinas {{ grid-template-columns:1fr; grid-auto-rows:auto; row-gap:2.2rem; }}
-        .gj-rotinas > *, .gj-rotinas > .gj-cartao {{ grid-column:1 !important; grid-row:auto !important; }}
-        body.gj-js .gj-revelar.esq, body.gj-js .gj-revelar.dir {{ transform:translateY(24px); }}
+        .st-key-site_abertura {{ --gj-faixa:clamp(120px, 24vh, 220px); }}
+        .gj-rotinas-cabeca {{ grid-template-columns:1fr; gap:1.4rem; }}
+        .gj-rotinas-cabeca > p.gj-corpo {{ margin:0; }}
+        .gj-cartoes {{ grid-template-columns:1fr; gap:1rem; }}
+        .gj-cartao, .gj-cartao:nth-of-type(n) {{ --alt:13rem !important; margin-top:0 !important; }}
+        body.gj-js .gj-revelar {{ transform:translateY(24px); }}
         body.gj-js .gj-revelar.gj-visivel {{ transform:none; }}
         .gj-contato {{ grid-template-columns:1fr; }}
         .gj-rodape-colunas {{ grid-template-columns:1fr; }}
+        .gj-rodape-colunas > * {{ grid-column:1 !important; grid-row:auto !important; }}
+        .gj-rodape-fotos {{ min-height:13rem; margin-top:0; }}
         .gj-pessoa {{ grid-template-columns:1fr; gap:1.8rem; }}
         .gj-pessoa-foto {{ max-width:320px; }}
     }}
@@ -996,21 +1218,8 @@ def _abertura_html() -> str:
   }});
 
   // ----- cartões de "Funcionalidades": aparecem ao descer (quando 30% de cada um entra na tela) e
-  // somem ao subir (quando ele sai por baixo). O desenho, que chega como imagem, vira SVG embutido
-  // para o CSS conseguir desenhar e desfazer os traços.
+  // somem ao subir (quando ele sai por baixo).
   corpo.classList.add('gj-js');
-  var embutir = function (c) {{
-    var im = c.querySelector('img.gj-desenho'), pre = 'data:image/svg+xml,';
-    var src = im ? im.getAttribute('src') || '' : '';
-    if (reduzido || src.indexOf(pre) !== 0) return;
-    var caixa = document.createElement('div');
-    caixa.innerHTML = decodeURIComponent(src.slice(pre.length));
-    var svg = caixa.querySelector('svg');
-    if (!svg) return;
-    svg.setAttribute('class', 'gj-desenho');
-    svg.setAttribute('aria-hidden', 'true');
-    im.replaceWith(svg);
-  }};
   var vigia = ('IntersectionObserver' in window && !reduzido) ? new IntersectionObserver(function (es) {{
     es.forEach(function (e) {{
       if (e.intersectionRatio >= .3) e.target.classList.add('gj-visivel');
@@ -1020,7 +1229,6 @@ def _abertura_html() -> str:
   var procurarCartoes = function () {{
     document.querySelectorAll('.gj-revelar:not(.gj-vigiado)').forEach(function (c) {{
       c.classList.add('gj-vigiado');
-      embutir(c);
       if (vigia) vigia.observe(c); else c.classList.add('gj-visivel');
     }});
   }};
@@ -1079,6 +1287,7 @@ def _abertura_html() -> str:
     return (
         '<span id="topo" class="gj-ancora-topo"></span>'
         + _FUNDO_HTML
+        + '<div class="gj-paisagem gj-paisagem-heroi" aria-hidden="true"></div>'
         + '<div class="gj-heroi"><div class="gj-heroi-marca">'
         + '<div id="gj-abertura-logo" class="gj-heroi-simbolo"></div>'
         + f'<span class="gj-heroi-nome"><span class="gj-heroi-texto">{html.escape(h["nomes"][0])}</span>'
@@ -1095,22 +1304,27 @@ def _abertura(abrir_acesso: Callable[[str], None]) -> None:
         st.html(_abertura_html(), unsafe_allow_javascript=True)
 
 
+def _href(destino: str) -> str:
+    """Destino de um link do menu: "?pagina=..." leva a outra página; o resto é âncora (#...) da página inicial."""
+    return html.escape(destino) if destino.startswith("?") else f"#{destino}"
+
+
 @functools.lru_cache(maxsize=1)
 def _barra_html() -> str:
     itens = []
     for nome, ancora, painel in NAVEGACAO:
         if not painel:
-            itens.append(f'<div class="gj-nav-item"><a href="#{ancora}">{html.escape(nome)}</a></div>')
+            itens.append(f'<div class="gj-nav-item"><a href="{_href(ancora)}">{html.escape(nome)}</a></div>')
             continue
         colunas = "".join(
-            (f'<a class="gj-painel-item" href="#{destino[0]}">' if destino else '<div class="gj-painel-item">')
+            (f'<a class="gj-painel-item" href="{_href(destino[0])}">' if destino else '<div class="gj-painel-item">')
             + f'<b>{_texto(titulo)}</b><span>{_texto(texto)}</span>' + ('</a>' if destino else '</div>')
             for titulo, texto, *destino in painel["itens"]
         )
-        botao = (f'<a class="gj-botao" href="#{painel["botao"][1]}">{html.escape(painel["botao"][0])}</a>'
+        botao = (f'<a class="gj-botao" href="{_href(painel["botao"][1])}">{html.escape(painel["botao"][0])}</a>'
                  if painel.get("botao") else '')
         itens.append(
-            f'<div class="gj-nav-item tem-painel"><a href="#{ancora}">{html.escape(nome)}</a>'
+            f'<div class="gj-nav-item tem-painel"><a href="{_href(ancora)}">{html.escape(nome)}</a>'
             f'<div class="gj-painel"><div class="gj-painel-grade"><div class="gj-painel-intro">'
             f'<b>{_texto(painel["titulo"])}</b><span>{_texto(painel["texto"])}</span>{botao}</div>'
             f'<div class="gj-painel-itens" style="--gj-cols:{painel.get("colunas", 3)}">{colunas}</div></div></div></div>'
@@ -1129,8 +1343,8 @@ def _topo(abrir_acesso: Callable[[str], None]) -> None:
 # --------------------------------------------------------------------------- telas seguintes
 
 def _cabeca(rotulo: str, frase: str) -> str:
-    return (f'<div class="gj-cabeca"><p class="gj-rotulo">{_texto(rotulo)}</p>'
-            f'<p class="gj-frase">{_texto(frase)}</p></div>')
+    frase = f'<p class="gj-frase">{_texto(frase)}</p>' if frase else ""
+    return f'<div class="gj-cabeca"><p class="gj-rotulo">{_texto(rotulo)}</p>{frase}</div>'
 
 
 def _produto(abrir_acesso: Callable[[str], None]) -> None:
@@ -1165,83 +1379,17 @@ def _linha_do_tempo() -> str:
             '</div></div><hr class="gj-regua" />')
 
 
-# Desenhos dos cartões de "Funcionalidades", em traço fino (viewBox 320 x 200). Cada traço é
-# (d, verde?, atraso em s, transform); cada preenchimento é ("f", d, cor, atraso). O atraso vira a
-# variável --d de cada traço, que o CSS usa para desenhar um depois do outro quando o cartão aparece.
-_TRACOS = (
-    (  # 1 · processos e publicações: três folhas que viram uma, com o visto
-        ("f", "M131 41h70v105h-70z", "#D6DCCB", .9),
-        ("M84 50h58v86H84z", False, 0, "rotate(-12 113 93)"),
-        ("M178 50h58v86h-58z", False, .1, "rotate(11 207 93)"),
-        ("M125 35h70v105h-70z", False, .25, ""),
-        ("M138 58h44", False, .6, ""), ("M138 70h44", False, .7, ""),
-        ("M138 82h30", False, .8, ""), ("M138 94h38", False, .9, ""),
-        ("M139 117l7 7 14-14", True, 1.1, ""),
-        ("M70 168h180", True, 1.2, ""),
-    ),
-    (  # 2 · prazos e o painel do dia: calendário com o dia marcado e um relógio
-        ("f", "M90 50h120v22H90z", "#D6DCCB", .8),
-        ("M90 50h120v100H90z", False, 0, ""), ("M90 72h120", False, .3, ""),
-        ("M116 42v16", False, .35, ""), ("M184 42v16", False, .4, ""),
-        *((f"M{x} {y}h12", False, .5 + k * .04, "")
-          for k, (y, x) in enumerate((y, x) for y in (92, 110, 128) for x in (104, 128, 152, 176)
-                                     if (y, x) != (110, 152))),  # o dia marcado fica só com o círculo
-        ("M145 110a13 13 0 1 0 26 0a13 13 0 1 0 -26 0", True, 1.0, ""),
-        ("f", "M196 142a26 26 0 1 0 52 0a26 26 0 1 0 -52 0", "#F7F2EA", .7),
-        ("M196 142a26 26 0 1 0 52 0a26 26 0 1 0 -52 0", False, .8, ""),
-        ("M222 142v-14", True, 1.2, ""), ("M222 142l10 7", True, 1.3, ""),
-    ),
-    (  # 3 · senhas e certificados: certificado com selo e uma chave
-        ("f", "M70 45h140v95H70z", "#E3E7DA", .9),
-        ("M70 45h140v95H70z", False, 0, ""), ("M80 55h120v75H80z", False, .25, ""),
-        ("M96 74h88", False, .5, ""), ("M96 88h88", False, .6, ""), ("M96 102h56", False, .7, ""),
-        ("f", "M173 122a13 13 0 1 0 26 0a13 13 0 1 0 -26 0", "#C9D1B4", 1.0),
-        ("M173 122a13 13 0 1 0 26 0a13 13 0 1 0 -26 0", True, .9, ""),
-        ("M180 133l-5 19 8-4 4 7", True, 1.1, ""), ("M192 133l5 19-8-4-4 7", True, 1.15, ""),
-        ("M232 78a15 15 0 1 0 30 0a15 15 0 1 0 -30 0", False, .6, ""),
-        ("M247 93v66", False, .8, ""), ("M247 140h11", False, 1.0, ""), ("M247 152h8", False, 1.05, ""),
-        ("M243 78a4 4 0 1 0 8 0a4 4 0 1 0 -8 0", True, 1.1, ""),
-    ),
-    (  # 4 · avisos aos clientes: envelope e o aviso saindo voando
-        ("f", "M80 72h130v84H80z", "#E3E7DA", .9),
-        ("M80 72h130v84H80z", False, 0, ""), ("M80 72l65 47 65-47", False, .35, ""),
-        ("M80 156l48-40", False, .55, ""), ("M210 156l-48-40", False, .6, ""),
-        ("M148 58c18-24 38-30 56-20", True, .7, ""),
-        ("M206 44l62-16-26 56-11-23z", True, .8, ""), ("M231 61l37-33", True, 1.0, ""),
-    ),
-)
-
-
-@functools.lru_cache(maxsize=4)
-def _desenho(indice: int) -> str:
-    """O desenho pronto, como imagem data:. O script da 1ª tela o embute na página para animar."""
-    partes = []
-    for item in _TRACOS[indice]:
-        if item[0] == "f":
-            _, d, cor, atraso = item
-            partes.append(f'<path class="gj-f" fill="{cor}" style="--d:{atraso}s" d="{d}"/>')
-        else:
-            d, verde, atraso, transform = item
-            classe = "gj-t gj-o" if verde else "gj-t"
-            extra = f' transform="{transform}"' if transform else ""
-            partes.append(f'<path class="{classe}" pathLength="1" style="--d:{atraso}s"{extra} d="{d}"/>')
-    estilo = (f".gj-t{{fill:none;stroke:{CORES['chumbo']};stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}}"
-              f".gj-o{{stroke:{CORES['destaque']}}}")
-    return _uri_svg(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 200"><style>{estilo}</style>'
-                    f'{"".join(partes)}</svg>')
-
-
 def _recursos() -> None:
     r = RECURSOS
     cartoes = "".join(
-        f'<article class="gj-cartao gj-revelar c{i + 1} {"esq" if i % 2 == 0 else "dir"}">'
-        f'<span class="gj-cartao-num" aria-hidden="true">{i + 1}</span>'
-        f'<div class="gj-cartao-arte"><img class="gj-desenho" src="{_desenho(i)}" alt="" /></div>'
-        f'<div class="gj-cartao-texto"><h3>{_texto(titulo)}</h3><p class="gj-corpo">{_texto(texto)}</p></div></article>'
-        for i, (titulo, texto) in enumerate(r["itens"])
+        f'<article class="gj-cartao gj-revelar" style="--barra:{cor}"><h3>{_texto(titulo)}</h3>'
+        f'<p>{_texto(texto)}</p></article>'
+        for titulo, texto, cor in r["itens"]
     )
-    st.html(f'<section id="recursos" class="gj-secao gj-rotinas"><p class="gj-rotulo">{_texto(r["rotulo"])}</p>'
-            f'<p class="gj-frase">{_texto(r["abertura"])}</p>{cartoes}</section>')
+    st.html(f'<section id="recursos" class="gj-secao gj-rotinas"><div class="gj-rotinas-cabeca"><div>'
+            f'<p class="gj-rotulo">{_texto(r["rotulo"])}</p><h2>{_texto(r["titulo"])}</h2></div>'
+            f'<p class="gj-corpo">{_texto(r["abertura"])}</p></div><div class="gj-cartoes">'
+            f'<div class="gj-paisagem" aria-hidden="true"></div>{cartoes}</div></section>')
 
 
 _MESES = ("jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez")
@@ -1283,6 +1431,7 @@ def _ler_materias(_assinatura: tuple) -> tuple[dict, ...]:
             "slug": arq.stem[11:], "data": datetime.date.fromisoformat(arq.stem[:10]),
             "titulo": cab.get("titulo", arq.stem), "resumo": cab.get("resumo", ""), "fonte": cab.get("fonte", ""),
             "link": cab.get("link", ""), "legenda": cab.get("legenda", ""), "credito": cab.get("credito", ""),
+            "tema": cab.get("tema", "") if cab.get("tema", "") in TEMAS else "",
             "corpo": corpo.strip(), "foto": foto if foto.exists() else None,
         })
     return tuple(sorted(materias, key=lambda m: m["data"], reverse=True))
@@ -1294,9 +1443,14 @@ def _materias() -> tuple[dict, ...]:
     return _ler_materias(tuple((a.name, a.stat().st_mtime_ns) for a in arquivos))
 
 
-@functools.lru_cache(maxsize=64)
-def _miniatura(foto: Path, _mtime: int) -> str:
-    return _imagem_uri(foto, 600)
+@functools.lru_cache(maxsize=128)
+def _miniatura(foto: Path, _mtime: int, largura: int = 600) -> str:
+    return _imagem_uri(foto, largura)
+
+
+def _foto_materia(m: dict, largura: int = 600) -> str:
+    """O src da foto da matéria, reduzida para `largura` (vazio quando a matéria não tem foto)."""
+    return _miniatura(m["foto"], m["foto"].stat().st_mtime_ns, largura) if m["foto"] else ""
 
 
 def _cartao_materia(m: dict) -> str:
@@ -1310,28 +1464,194 @@ def _cartao_materia(m: dict) -> str:
             '<span class="gj-noticia-ler">Ler a matéria</span></a>')
 
 
-def _cartao_novidade(data: str, titulo: str, resumo: str) -> str:
-    d = datetime.date.fromisoformat(data)
-    return (f'<article class="gj-noticia gj-novidade"><div class="gj-noticia-topo">'
-            f'<span class="gj-noticia-selo"><img src="{_marca()["simbolo"]}" alt="" />Novidade no gestorjus</span>'
-            f'<time datetime="{d.isoformat()}">{_data_curta(d)}</time></div>'
-            f'<h3>{_texto(titulo)}</h3><p>{_texto(resumo)}</p></article>')
-
-
-def _newsletter() -> None:
+def _ultimas() -> None:
+    """Na página inicial: as últimas notícias da newsletter, em grade 2 × 2, e o link para a página dela."""
     n = NEWSLETTER
-    itens = [(m["data"], _cartao_materia(m)) for m in _materias()]
-    itens += [(datetime.date.fromisoformat(nv[0]), _cartao_novidade(*nv)) for nv in n["novidades"]]
-    cartoes = "".join(c for _, c in sorted(itens, key=lambda i: i[0], reverse=True))
-    st.html(
-        f'<section id="newsletter" class="gj-secao gj-newsletter" data-carrossel>{_cabeca(n["rotulo"], n["abertura"])}'
-        f'<div class="gj-carrossel"><div class="gj-carrossel-trilho">{cartoes}</div></div>'
-        '<div class="gj-carrossel-pe"><div class="gj-inscricao">'
-        '<label><span>Receba a newsletter por e-mail</span><input type="email" name="newsletter" autocomplete="off" /></label>'
-        '<button type="button" class="gj-botao">Inscrever</button></div>'
-        '<div class="gj-carrossel-setas"><button type="button" class="gj-carrossel-seta ant" aria-label="Anteriores">‹</button>'
-        '<button type="button" class="gj-carrossel-seta prox" aria-label="Próximas">›</button></div></div></section>'
+    materias = _materias()[:n["inicio_quantas"]]
+    if not materias:
+        return
+    blocos = "".join(
+        f'<a class="gj-ultima" href="?materia={html.escape(m["slug"])}">'
+        + (f'<img src="{_foto_materia(m, 1000)}" alt="" />' if m["foto"] else "")
+        + f'<h3>{html.escape(m["titulo"])}</h3></a>'
+        for m in materias
     )
+    st.html(f'<section id="newsletter" class="gj-secao gj-ultimas"><div class="gj-ultimas-cabeca">'
+            f'<p class="gj-rotulo">{_texto(n["inicio_rotulo"])}</p><h2>{_texto(n["inicio_titulo"])}</h2></div>'
+            f'<div class="gj-ultimas-grade">{blocos}</div>'
+            f'<p class="gj-ultimas-pe"><a href="?pagina=newsletter">{html.escape(n["inicio_link"])}</a></p></section>')
+
+
+# --------------------------------------------------------------------------- página da newsletter
+
+def _slide(m: dict) -> str:
+    """Um destaque da vitrine: a foto inteira, com o título por cima."""
+    foto = f'<img src="{_foto_materia(m, 1600)}" alt="" />' if m["foto"] else ""
+    return (f'<a class="gj-slide" href="?materia={html.escape(m["slug"])}">{foto}<div class="gj-slide-texto">'
+            f'<h2>{html.escape(m["titulo"])}</h2></div></a>')
+
+
+def _sem_acento(texto: str) -> str:
+    return "".join(ch for ch in unicodedata.normalize("NFD", texto.lower()) if not unicodedata.combining(ch))
+
+
+def _jornal_cartao(m: dict, busca: bool = False) -> str:
+    """Cartão da grade: só a foto e o título. Com `busca`, leva o tema, a data e o texto (sem acentos)
+    para o filtro da página achar a matéria."""
+    foto = f'<img src="{_foto_materia(m, 700)}" alt="" />' if m["foto"] else ""
+    dados = ""
+    if busca:
+        texto = " ".join((m["titulo"], m["resumo"], m["fonte"], TEMAS.get(m["tema"], ""), m["corpo"]))
+        dados = (f' data-tema="{html.escape(m["tema"])}" data-data="{m["data"].isoformat()}"'
+                 f' data-texto="{html.escape(_sem_acento(" ".join(texto.split())))}"')
+    return (f'<a class="gj-jornal-cartao" href="?materia={html.escape(m["slug"])}"{dados}>{foto}'
+            f'<h3>{html.escape(m["titulo"])}</h3></a>')
+
+
+@functools.lru_cache(maxsize=16)
+def _print_uri(caminho: str, _mtime: int, largura: int = 1100) -> str:
+    return _imagem_uri(RAIZ / caminho, largura)
+
+
+def _prints(nv: dict) -> list[tuple[str, str]]:
+    """Os prints da novidade que existem no disco: (caminho, legenda)."""
+    return [(c, legenda) for c, legenda in nv.get("prints", ()) if (RAIZ / c).exists()]
+
+
+def _novidade_cartao(nv: dict) -> str:
+    """Cartão de novidade: o primeiro print e o título; o cartão leva à página da novidade."""
+    prints = _prints(nv)
+    foto = (f'<img src="{_print_uri(prints[0][0], (RAIZ / prints[0][0]).stat().st_mtime_ns, 700)}" alt="" />'
+            if prints else "")
+    return (f'<a class="gj-jornal-cartao" href="?novidade={html.escape(nv["slug"])}">{foto}'
+            f'<h3>{_texto(nv["titulo"])}</h3></a>')
+
+
+# Vitrine: cada tracinho leva ao seu destaque e acende conforme a vitrine corre para o lado.
+_SCRIPT_VITRINE = """<script>
+(function () {
+  var trilho = document.querySelector('.gj-vitrine-trilho');
+  if (!trilho || trilho.getAttribute('data-pronto')) return;
+  trilho.setAttribute('data-pronto', '1');
+  var botoes = Array.prototype.slice.call(document.querySelectorAll('.gj-vitrine-indice button'));
+  botoes.forEach(function (botao, i) {
+    botao.addEventListener('click', function () { trilho.scrollTo({ left: i * trilho.clientWidth, behavior: 'smooth' }); });
+  });
+  var marcar = function () {
+    var atual = Math.round(trilho.scrollLeft / Math.max(1, trilho.clientWidth));
+    botoes.forEach(function (botao, i) { botao.classList.toggle('ativo', i === atual); });
+  };
+  trilho.addEventListener('scroll', marcar, { passive: true });
+  marcar();
+  // Vindo do menu (?pagina=newsletter#atualizacoes): rola até a parte pedida.
+  var parte = location.hash ? document.getElementById(location.hash.slice(1)) : null;
+  if (parte) setTimeout(function () { parte.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 400);
+})();
+</script>"""
+
+
+# Busca e filtros das notícias: tudo no navegador. Sem filtro, a página fica como sempre (vitrine e
+# grade); com texto, tema ou período, mostra a grade de resultados com a contagem.
+_SCRIPT_BUSCA = """<script>
+(function () {
+  var busca = document.querySelector('.gj-busca');
+  if (!busca || busca.getAttribute('data-pronto')) return;
+  busca.setAttribute('data-pronto', '1');
+  var campo = busca.querySelector('input'), periodo = busca.querySelector('select');
+  var temas = Array.prototype.slice.call(busca.querySelectorAll('.gj-busca-temas button'));
+  var padrao = document.querySelector('.gj-jornal-padrao'), resultado = document.querySelector('.gj-busca-resultado');
+  var cartoes = Array.prototype.slice.call(resultado.querySelectorAll('.gj-jornal-cartao'));
+  var conta = resultado.querySelector('.gj-busca-conta span'), vazio = resultado.querySelector('.gj-busca-vazio');
+  var tema = '';
+  var limpo = function (s) { return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
+  var filtrar = function () {
+    var palavras = limpo(campo.value).split(/\\s+/).filter(Boolean);
+    var dias = parseInt(periodo.value || '0', 10);
+    var desde = dias ? new Date(Date.now() - dias * 864e5).toISOString().slice(0, 10) : '';
+    var ligado = palavras.length || tema || dias;
+    padrao.hidden = !!ligado;
+    resultado.hidden = !ligado;
+    var achadas = 0;
+    cartoes.forEach(function (cartao) {
+      var texto = cartao.getAttribute('data-texto') || '';
+      var ok = (!tema || cartao.getAttribute('data-tema') === tema)
+        && (!desde || (cartao.getAttribute('data-data') || '') >= desde)
+        && palavras.every(function (p) { return texto.indexOf(p) !== -1; });
+      cartao.hidden = !ok;
+      if (ok) achadas += 1;
+    });
+    conta.textContent = achadas === 1 ? '1 notícia encontrada' : achadas + ' notícias encontradas';
+    vazio.hidden = achadas !== 0;
+  };
+  temas.forEach(function (botao) {
+    botao.addEventListener('click', function () {
+      tema = botao.getAttribute('data-tema');
+      temas.forEach(function (b) { b.classList.toggle('ativo', b === botao); });
+      filtrar();
+    });
+  });
+  campo.addEventListener('input', filtrar);
+  periodo.addEventListener('change', filtrar);
+  resultado.querySelector('.gj-busca-conta button').addEventListener('click', function () {
+    campo.value = ''; periodo.value = ''; tema = '';
+    temas.forEach(function (b, i) { b.classList.toggle('ativo', i === 0); });
+    filtrar();
+  });
+})();
+</script>"""
+
+# (rótulo, dias) do campo de período da busca; 0 é "qualquer data".
+_PERIODOS = (("Qualquer data", 0), ("Últimos 30 dias", 30), ("Últimos 90 dias", 90), ("Último ano", 365))
+
+
+def _busca_html() -> str:
+    temas = "".join(f'<button type="button" data-tema="{html.escape(chave)}"{' class="ativo"' if not chave else ""}>'
+                    f'{html.escape(nome)}</button>'
+                    for chave, nome in (("", "Todos"), *TEMAS.items()))
+    periodos = "".join(f'<option value="{dias or ""}">{html.escape(nome)}</option>' for nome, dias in _PERIODOS)
+    return ('<div class="gj-busca" role="search">'
+            '<label><span>Buscar</span><input type="search" placeholder="Palavra, tribunal, assunto..." '
+            'autocomplete="off" aria-label="Buscar nas notícias" /></label>'
+            f'<div class="gj-busca-temas"><span>Tema</span><div>{temas}</div></div>'
+            f'<label><span>Período</span><select aria-label="Período">{periodos}</select></label></div>')
+
+
+def _pagina_newsletter() -> None:
+    """A newsletter, numa página só (?pagina=newsletter): últimas notícias, novidades do gestorjus, inscrição."""
+    n = NEWSLETTER
+    materias = _materias()
+    vitrine, demais = materias[:n["vitrine"]], materias[n["vitrine"]:]
+    partes = [
+        f'<div class="gj-materia-barra"><a class="gj-marca" href="./" aria-label="gestorjus, início">'
+        f'<img src="{_marca()["simbolo"]}" alt="gestorjus" /></a>'
+        '<a class="gj-materia-voltar" href="./">‹ Início</a></div>'
+        f'<header class="gj-jornal-cabeca"><p class="gj-rotulo">{_texto(n["rotulo"])}</p>'
+        f'<h1>{html.escape(n["titulo"])}</h1></header>',
+        f'<section id="noticias" class="gj-jornal-noticias"><div class="gj-jornal-titulo"><h2>{_texto(n["noticias"])}</h2>'
+        f'<span>{len(materias)} matérias</span></div>{_busca_html()}<div class="gj-jornal-padrao">',
+    ]
+    if vitrine:
+        indice = "".join(f'<button type="button" aria-label="Notícia {i} de {len(vitrine)}: {html.escape(m["titulo"])}"></button>'
+                         for i, m in enumerate(vitrine, 1))
+        partes.append(f'<div class="gj-vitrine" style="--n:{len(vitrine)}"><div class="gj-vitrine-trilho">{"".join(_slide(m) for m in vitrine)}</div>'
+                      + (f'<div class="gj-vitrine-indice">{indice}</div>' if len(vitrine) > 1 else "") + '</div>')
+    if demais:
+        partes.append(f'<div class="gj-jornal-grade">{"".join(_jornal_cartao(m) for m in demais)}</div>')
+    partes.append('</div><div class="gj-busca-resultado" hidden><p class="gj-busca-conta"><span></span>'
+                  '<button type="button">Limpar filtros</button></p>'
+                  f'<div class="gj-jornal-grade">{"".join(_jornal_cartao(m, busca=True) for m in materias)}</div>'
+                  '<p class="gj-busca-vazio" hidden>Nenhuma notícia encontrada. Tente outra palavra ou outro tema.</p>'
+                  '</div></section>')
+    if n["novidades"]:
+        partes.append(f'<section id="atualizacoes" class="gj-jornal-novidades"><div class="gj-jornal-titulo">'
+                      f'<h2>{_texto(n["novidades_titulo"])}</h2></div>'
+                      f'<div class="gj-jornal-grade">{"".join(_novidade_cartao(nv) for nv in n["novidades"])}</div></section>')
+    partes.append('<section class="gj-jornal-faixa"><div class="gj-jornal-faixa-dentro">'
+                  f'<p class="gj-frase">{_texto(n["inscricao"])}</p><div class="gj-inscricao">'
+                  '<label><span>Seu e-mail</span><input type="email" name="newsletter" autocomplete="off" /></label>'
+                  '<button type="button" class="gj-botao">Inscrever</button></div></div></section>')
+    with st.container(key="site_newsletter"):
+        st.html("".join(partes) + _SCRIPT_VITRINE + _SCRIPT_BUSCA, unsafe_allow_javascript=True)
 
 
 # --------------------------------------------------------------------------- página de matéria
@@ -1347,7 +1667,7 @@ def _pagina_materia(m: dict) -> None:
         st.html(
             f'<div class="gj-materia-barra"><a class="gj-marca" href="./" aria-label="gestorjus, início">'
             f'<img src="{_marca()["simbolo"]}" alt="gestorjus" /></a>'
-            '<a class="gj-materia-voltar" href="./#newsletter">‹ Newsletter</a></div>'
+            '<a class="gj-materia-voltar" href="?pagina=newsletter">‹ Newsletter</a></div>'
             f'<header class="gj-materia-cabeca"><p class="gj-rotulo">Newsletter · {html.escape(m["fonte"])}</p>'
             f'<h1>{html.escape(m["titulo"])}</h1><p class="gj-materia-resumo">{html.escape(m["resumo"])}</p>'
             f'<time datetime="{m["data"].isoformat()}">{_data_curta(m["data"])}</time></header>{foto}'
@@ -1358,7 +1678,8 @@ def _pagina_materia(m: dict) -> None:
                  f'rel="noopener noreferrer">{html.escape(m["fonte"])} ›</a></p>' if m["link"].startswith("http") else "")
         outras = "".join(_cartao_materia(o) for o in _materias() if o["slug"] != m["slug"])
         st.html(
-            f'{fonte}<section class="gj-materia-mais"><p class="gj-rotulo">Mais na newsletter</p>'
+            f'{fonte}<section class="gj-materia-mais"><p class="gj-rotulo">Mais na newsletter'
+            '<a href="?pagina=newsletter">Ver todas ›</a></p>'
             f'<div class="gj-carrossel"><div class="gj-carrossel-trilho">{outras}</div></div></section>'
         )
 
@@ -1378,6 +1699,41 @@ def _pagina_legal(slug: str) -> None:
             '</header>'
         )
         st.markdown(texto.replace("$", r"\$"))
+
+
+def _pagina_novidade(nv: dict) -> None:
+    """Uma novidade do gestorjus em página própria (?novidade=slug): texto, botão e prints."""
+    d = datetime.date.fromisoformat(nv["data"])
+    botao = ""
+    if nv.get("botao") and (link := ler_config(nv["botao"][1])):
+        botao = (f'<p class="gj-novidade-acao"><a class="gj-botao" href="{html.escape(link)}" target="_blank" '
+                 f'rel="noopener noreferrer">{html.escape(nv["botao"][0])}</a></p>')
+    prints = "".join(
+        f'<figure><img src="{_print_uri(c, (RAIZ / c).stat().st_mtime_ns, 1280)}" alt="{html.escape(legenda)}" />'
+        f'<figcaption>{html.escape(legenda)}</figcaption></figure>'
+        for c, legenda in _prints(nv)
+    )
+    with st.container(key="site_materia"):  # mesma página das matérias (estilos de .st-key-site_materia)
+        st.html(
+            f'<div class="gj-materia-barra"><a class="gj-marca" href="./" aria-label="gestorjus, início">'
+            f'<img src="{_marca()["simbolo"]}" alt="gestorjus" /></a>'
+            '<a class="gj-materia-voltar" href="?pagina=newsletter#atualizacoes">‹ Newsletter</a></div>'
+            f'<header class="gj-materia-cabeca"><p class="gj-rotulo">{_texto(NEWSLETTER["novidades_titulo"])}</p>'
+            f'<h1>{_texto(nv["titulo"])}</h1><p class="gj-materia-resumo">{_texto(nv["resumo"])}</p>'
+            f'<time datetime="{d.isoformat()}">{_data_curta(d)}</time></header>'
+            f'{botao}<div class="gj-novidade-prints">{prints}</div>'
+        )
+
+
+@functools.lru_cache(maxsize=4)
+def _imagem_png(nome: str) -> str:
+    """Uma imagem PNG de assets/ como data URI (as fotos aéreas, em 1 bit e duas cores)."""
+    return "data:image/png;base64," + base64.b64encode((ASSETS / nome).read_bytes()).decode("ascii")
+
+
+def _paisagem() -> str:
+    """A paisagem de fundo das faixas da página inicial."""
+    return _imagem_png("paisagem.png")
 
 
 @functools.lru_cache(maxsize=1)
@@ -1425,13 +1781,13 @@ def _formulario_contato() -> str:
 
 def _rodape(abrir_acesso: Callable[[str], None]) -> None:
     r = RODAPE
-    menu = "".join(f'<a href="#{ancora}">{html.escape(nome)}</a>' for nome, ancora in r["menu"])
+    menu = "".join(f'<a href="{_href(ancora)}">{html.escape(nome)}</a>' for nome, ancora in r["menu"])
     if loja := ler_config("EXTENSAO_SEI_URL"):
         menu += (f'<a href="{html.escape(loja)}" target="_blank" rel="noopener noreferrer">'
                  f'{html.escape(r["extensao"])} ↗</a>')
     contatos = "".join(
-        f'<a href="{html.escape(link)}"{' target="_blank" rel="noopener noreferrer"' if link.startswith("http") else ""}>'
-        f'{html.escape(texto)}</a>'
+        (f'<a href="{html.escape(link)}"{' target="_blank" rel="noopener noreferrer"' if link.startswith("http") else ""}>'
+         f'{html.escape(texto)}</a>') if link else f'<p>{html.escape(texto)}</p>'
         for texto, link in r["contatos"]
     )
     legais = "".join(f'<a href="?pagina={html.escape(slug)}">{html.escape(texto)}</a>' for texto, slug in r["legais"])
@@ -1453,7 +1809,11 @@ def _rodape(abrir_acesso: Callable[[str], None]) -> None:
             f'<div class="gj-coluna gj-rodape-menu"><h4>Menu</h4>{menu}</div>'
             f'<div class="gj-coluna gj-rodape-contato"><h4>Contato</h4>{contatos}</div>'
             f'<div id="contato" class="gj-coluna"><h4>Fale conosco</h4><p class="gj-contato-intro">{_texto(r["contato"])}</p>{_formulario_contato()}</div>'
-            '</div>'
+            '<div class="gj-rodape-fotos">'
+            f'<div class="gj-rodape-foto grande"><img src="{_imagem_png("rodape_brasilia.png")}" alt="Vista aérea de Brasília" /></div>'
+            f'<div class="gj-rodape-foto ponte"><img src="{_imagem_png("rodape_ponte.png")}" alt="Ponte JK, no Lago Paranoá" /></div>'
+            f'<p class="gj-rodape-local"><b>{html.escape(r["local"][0])}</b><span>{html.escape(r["local"][1])}</span></p>'
+            '</div></div>'
             f'<p class="gj-legal"><span>© {datetime.date.today().year} gestorjus</span>'
             f'<span class="gj-legal-links">{legais}</span>'
             '<span>Feito para escritórios de advocacia</span></p>'
@@ -1469,6 +1829,15 @@ def render(logo_uri: str, abrir_acesso: Callable[[str], None]) -> None:
     if st.query_params.get("pagina") in PAGINAS_LEGAIS:
         _pagina_legal(st.query_params["pagina"])
         return
+    # ?pagina=newsletter: a newsletter, em página própria.
+    if st.query_params.get("pagina") == "newsletter":
+        _pagina_newsletter()
+        return
+    # ?novidade=slug (o cartão de uma novidade do gestorjus): só a página da novidade.
+    novidade = next((nv for nv in NEWSLETTER["novidades"] if nv["slug"] == st.query_params.get("novidade")), None)
+    if novidade:
+        _pagina_novidade(novidade)
+        return
     # ?materia=assunto (o link de um cartão da newsletter): só a página da matéria.
     pedida = st.query_params.get("materia")
     materia = next((m for m in _materias() if m["slug"] == pedida), None) if pedida else None
@@ -1478,6 +1847,6 @@ def render(logo_uri: str, abrir_acesso: Callable[[str], None]) -> None:
     _abertura(abrir_acesso)
     _produto(abrir_acesso)
     _recursos()
-    _newsletter()
+    _ultimas()
     _planos()
     _rodape(abrir_acesso)
