@@ -10,15 +10,15 @@ Cada sessão aberta importa as capturas que chegaram depois que ela começou, al
 importou ainda. Como importar não repete andamentos, duas pessoas do escritório com o app aberto
 chegam ao mesmo resultado, e nenhuma delas grava por cima a importação da outra.
 
-O código de conexão leva o endereço do Supabase, a chave pública e um token aleatório. O banco
-guarda só o sha256 do token; desconectar no app revoga o código.
+Para conectar, o app mostra um código curto (ex.: K7MQ-3XPD), que vale por 60 segundos (CODIGO_SEGUNDOS) e
+uma vez. A extensão traz o endereço do Supabase e a chave pública (extensao_sei/config.js), gera um token
+no navegador e troca o código pela conexão em extensao.parear (migração 0008). O banco guarda só o
+sha256 do código e o do token; desconectar no app revoga a conexão.
 """
 
 from __future__ import annotations
 
-import base64
 import hashlib
-import json
 import re
 import secrets
 from datetime import datetime
@@ -29,39 +29,29 @@ from sqlalchemy import bindparam, text
 from gestorjus.dados import db
 from gestorjus.regras import andamentos_sei
 
-PREFIXO_CODIGO = "gj1."
 INTERVALO_SEGUNDOS = 30  # de quanto em quanto tempo o app confere a caixa de entrada
 GUARDAR_DIAS = 30  # capturas já importadas ficam esse tempo e depois são apagadas
+CODIGO_SEGUNDOS = 60  # validade do código curto de conexão
+# Sem 0/O, 1/I/L e U: nada que se confunda ao ler ou digitar. 30^8 combinações, cada uma por 60 segundos.
+ALFABETO_CODIGO = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
+TAMANHO_CODIGO = 8
 
 
 # --------------------------------------------------------------------------- código de conexão
 
-def gerar_token() -> str:
-    return secrets.token_urlsafe(32)
+def gerar_codigo() -> str:
+    """Um código curto, como K7MQ-3XPD (o hífen é só para ler; a extensão aceita com ou sem)."""
+    corpo = "".join(secrets.choice(ALFABETO_CODIGO) for _ in range(TAMANHO_CODIGO))
+    return f"{corpo[:4]}-{corpo[4:]}"
+
+
+def normalizar_codigo(codigo: str) -> str:
+    """Como o banco compara (extensao.parear): só letras e números, em maiúsculas."""
+    return re.sub(r"[^A-Za-z0-9]", "", codigo or "").upper()
 
 
 def hash_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
-
-
-def montar_codigo(url: str, chave_publica: str, token: str) -> str:
-    """O que a pessoa cola na extensão. A extensão desfaz em extensao_sei/conexao.js."""
-    dados = json.dumps({"u": url.rstrip("/"), "k": chave_publica, "t": token}, separators=(",", ":"))
-    return PREFIXO_CODIGO + base64.urlsafe_b64encode(dados.encode("utf-8")).decode("ascii").rstrip("=")
-
-
-def ler_codigo(codigo: str) -> Optional[dict[str, str]]:
-    codigo = "".join((codigo or "").split())
-    if not codigo.startswith(PREFIXO_CODIGO):
-        return None
-    corpo = codigo[len(PREFIXO_CODIGO):]
-    try:
-        dados = json.loads(base64.urlsafe_b64decode(corpo + "=" * (-len(corpo) % 4)))
-    except (ValueError, TypeError):
-        return None
-    if not isinstance(dados, dict) or not all(isinstance(dados.get(c), str) and dados[c] for c in "ukt"):
-        return None
-    return {"url": dados["u"], "chave": dados["k"], "token": dados["t"]}
 
 
 # --------------------------------------------------------------------------- importação
@@ -99,20 +89,34 @@ def aplicar(processo: dict[str, Any], texto: str, recebida_em: datetime) -> int:
 
 # --------------------------------------------------------------------------- banco
 
-def criar_conexao(escritorio_id: str, usuario_id: Optional[str]) -> str:
-    """Cria uma conexão e devolve o token (só agora: o banco guarda o hash)."""
-    token = gerar_token()
+def criar_codigo(escritorio_id: str, usuario_id: Optional[str]) -> str:
+    """Cria um código curto de conexão e devolve o código (só agora: o banco guarda o hash).
+    Os códigos ainda não usados que a mesma pessoa gerou antes deixam de valer."""
+    codigo = gerar_codigo()
     with db.engine().begin() as conn:
         conn.execute(
             text(
                 """
-                insert into public.conexoes_extensao (escritorio_id, token_sha256, criado_por)
-                values (cast(:escritorio_id as uuid), :hash, cast(:usuario_id as uuid))
+                delete from public.codigos_extensao
+                 where escritorio_id = cast(:escritorio_id as uuid)
+                   and (usado_em is not null or expira_em < now()
+                        or criado_por is not distinct from cast(:usuario_id as uuid))
                 """
             ),
-            {"escritorio_id": escritorio_id, "hash": hash_token(token), "usuario_id": usuario_id},
+            {"escritorio_id": escritorio_id, "usuario_id": usuario_id},
         )
-    return token
+        conn.execute(
+            text(
+                """
+                insert into public.codigos_extensao (escritorio_id, codigo_sha256, criado_por, expira_em)
+                values (cast(:escritorio_id as uuid), :hash, cast(:usuario_id as uuid),
+                        now() + make_interval(secs => :segundos))
+                """
+            ),
+            {"escritorio_id": escritorio_id, "hash": hash_token(normalizar_codigo(codigo)),
+             "usuario_id": usuario_id, "segundos": CODIGO_SEGUNDOS},
+        )
+    return codigo
 
 
 def listar_conexoes(escritorio_id: str) -> list[dict[str, Any]]:

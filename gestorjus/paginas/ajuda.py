@@ -93,8 +93,9 @@ FERRAMENTAS = (
         Recurso("Destacar processos sem consulta", "Na aba **Alertas**, escolha depois de quantos dias o processo fica "
                 "vermelho no Painel Geral."),
         Recurso("Trocar as cores", "Na aba **Aparência**, clique em **Usar** na paleta que preferir."),
-        Recurso("Conectar a extensão do SEI", "Na aba **Extensão do SEI**, clique em **Gerar código de conexão**, copie "
-                "o código e cole na extensão, em **Conectar ao gestorjus**. Para parar, clique em **Desconectar**.",
+        Recurso("Conectar a extensão do SEI", "Na aba **Extensão do SEI**, clique em **Gerar código de conexão** e digite "
+                "o código (ex.: K7MQ-3XPD) na extensão, em **Conectar ao gestorjus**. Ele vale por 60 segundos. Para "
+                "parar, clique em **Desconectar**.",
                 "SEI"),
         Recurso("Excluir a conta", "Na aba **Conta**. Só quem administra pode excluir o escritório."),
         Recurso("Mostrar os primeiros passos", "Ligue ou desligue a lista que aparece na Home."),

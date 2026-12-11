@@ -85,20 +85,6 @@ button.link {
 }
 button.link:hover:not(:disabled) { background: none; color: var(--destaque-escuro); }
 
-textarea {
-  box-sizing: border-box;
-  width: 100%;
-  margin: 0 0 8px;
-  padding: 8px 10px;
-  border: 1px solid var(--linha);
-  border-radius: 8px;
-  background: var(--papel-claro);
-  color: var(--chumbo);
-  font: 400 12px/1.4 ui-monospace, monospace;
-  resize: none;
-  word-break: break-all;
-}
-textarea:focus { outline: 2px solid var(--destaque-claro); border-color: var(--destaque); }
 
 footer:not(:empty) {
   display: flex;
@@ -117,3 +103,33 @@ main .aviso { margin-top: 10px; }
 main > .aviso:first-child { margin-top: 0; }
 .aviso.erro { color: var(--alerta); }
 .ok { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: var(--destaque-claro); }
+
+/* Processo que não está no painel do escritório: aparece antes do envio. */
+.alerta {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border: 1px solid #E8C4B8;
+  border-radius: 8px;
+  background: #F8E9E3;
+  color: #6E3426;
+  font-size: 13px;
+}
+.alerta strong { display: block; font-weight: 500; margin-bottom: 2px; }
+
+/* O código curto de conexão (K7MQ-3XPD). */
+input.codigo {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--linha);
+  border-radius: 8px;
+  background: var(--papel-claro);
+  color: var(--chumbo);
+  font: 500 20px/1.2 ui-monospace, monospace;
+  letter-spacing: .12em;
+  text-align: center;
+  text-transform: uppercase;
+}
+input.codigo::placeholder { color: #C9C1B4; }
+input.codigo:focus { outline: 2px solid var(--destaque-claro); border-color: var(--destaque); }

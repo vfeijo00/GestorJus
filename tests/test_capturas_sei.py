@@ -1,5 +1,3 @@
-import base64
-import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -9,27 +7,20 @@ from gestorjus.regras import capturas_sei
 ENVIADO_PELA_EXTENSAO = (Path(__file__).parent / "fixtures" / "sei" / "unb_acesso_externo.txt").read_text(encoding="utf-8")
 
 
-def test_codigo_de_conexao_vai_e_volta():
-    codigo = capturas_sei.montar_codigo("https://abc.supabase.co/", "sb_publishable_x", "tok-123")
-    assert codigo.startswith("gj1.") and "=" not in codigo
-    # colado com quebra de linha ou espaços no meio, ainda vale
-    meio = len(codigo) // 2
-    assert capturas_sei.ler_codigo(f"  {codigo[:meio]}\n{codigo[meio:]} ") == {
-        "url": "https://abc.supabase.co", "chave": "sb_publishable_x", "token": "tok-123"}
+def test_codigo_curto():
+    codigo = capturas_sei.gerar_codigo()
+    assert len(codigo) == 9 and codigo[4] == "-"
+    assert set(codigo.replace("-", "")) <= set(capturas_sei.ALFABETO_CODIGO)
+    assert not set("01ILOU") & set(capturas_sei.ALFABETO_CODIGO)
+    assert len({capturas_sei.gerar_codigo() for _ in range(50)}) == 50
 
 
-def test_codigo_de_conexao_invalido():
-    assert capturas_sei.ler_codigo("") is None
-    assert capturas_sei.ler_codigo("gj1.@@@") is None
-    assert capturas_sei.ler_codigo("abc." + base64.urlsafe_b64encode(b'{"u":"a","k":"b","t":"c"}').decode()) is None
-    sem_token = base64.urlsafe_b64encode(json.dumps({"u": "a", "k": "b"}).encode()).decode()
-    assert capturas_sei.ler_codigo("gj1." + sem_token) is None
-
-
-def test_token_e_hash():
-    token = capturas_sei.gerar_token()
-    assert len(token) >= 40 and token != capturas_sei.gerar_token()
-    assert len(capturas_sei.hash_token(token)) == 64
+def test_codigo_digitado_de_qualquer_jeito_vale_o_mesmo():
+    # o banco compara o sha256 do código normalizado (extensao.parear faz a mesma limpeza)
+    assert capturas_sei.normalizar_codigo(" k7mq 3xpd ") == "K7MQ3XPD"
+    assert capturas_sei.normalizar_codigo("K7MQ-3XPD") == "K7MQ3XPD"
+    assert capturas_sei.normalizar_codigo("") == ""
+    assert len(capturas_sei.hash_token("K7MQ3XPD")) == 64
 
 
 def test_acha_o_processo_pelos_digitos():

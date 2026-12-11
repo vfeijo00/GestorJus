@@ -1,0 +1,40 @@
+/* O código curto de conexão da extensão do SEI, com o contador ao lado (streamlit_app._config_extensao_sei). */
+
+.codigo-extensao { font-family: var(--gj-sans, Inter, sans-serif); color: var(--ink, #2F342F); margin: .2rem 0 .6rem; }
+
+.linha {
+  display: flex; align-items: center; gap: .9rem;
+  padding: .7rem .9rem; border: 1px solid var(--line, #E4DED3); border-radius: 10px;
+  background: var(--surface, #FCFAF5);
+}
+
+.codigo {
+  font: 500 28px/1.1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  letter-spacing: .12em; user-select: all; transition: opacity .2s ease;
+}
+
+.relogio { display: flex; flex-direction: column; align-items: flex-end; gap: .3rem; margin-left: auto; min-width: 4.2rem; }
+.tempo { font: 500 20px/1 var(--gj-sans, Inter, sans-serif); font-variant-numeric: tabular-nums; color: var(--teal, #5E6B43); }
+.barra { width: 4.2rem; height: 4px; border-radius: 2px; background: var(--line, #E4DED3); overflow: hidden; }
+.barra > span { display: block; height: 100%; width: 100%; background: var(--teal, #5E6B43); transition: width .25s linear; }
+
+.copiar {
+  font: 400 12px var(--gj-sans, Inter, sans-serif); letter-spacing: .04em;
+  padding: .35rem .7rem; border: 1px solid var(--line-strong, #D3CCBF); border-radius: 8px;
+  background: transparent; color: var(--ink, #2F342F); cursor: pointer;
+}
+.copiar:hover:not(:disabled) { border-color: var(--teal, #5E6B43); }
+.copiar:disabled { opacity: .4; cursor: not-allowed; }
+
+/* Últimos 10 segundos. */
+.acabando .tempo { color: var(--coral, #C26B55); }
+.acabando .barra > span { background: var(--coral, #C26B55); }
+
+/* Venceu: o código fica apagado e riscado. */
+.vencido .codigo { opacity: .35; text-decoration: line-through; user-select: none; }
+.vencido .tempo { color: var(--faint, #8E968B); }
+
+.aviso { margin: .4rem 0 0; font-size: 13px; color: var(--coral, #C26B55); }
+.aviso:empty { display: none; }
+
+@media (prefers-reduced-motion: reduce) { .barra > span, .codigo { transition: none; } }

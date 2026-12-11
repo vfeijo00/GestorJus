@@ -374,7 +374,7 @@ def _atualizar() -> _Cena:
     c.passo("No SEI, clique no ícone do **gestorjus**, no canto do Chrome.", 560, 56, espera=1.5)
     c.por("sei", _caixa(392, 72, 180, 96, "folha") + _texto(406, 96, "gestorjus", "h2")
           + _texto(406, 116, f"Processo {PROCESSO}", "rt") + _botao(406, 130, 152, "Enviar ao gestorjus", True))
-    c.passo("Clique em **Enviar ao gestorjus**. Na primeira vez, cole o código de Configurações › Extensão do SEI.",
+    c.passo("Clique em **Enviar ao gestorjus**. Na primeira vez, digite o código de Configurações › Extensão do SEI.",
             482, 142)
     c.tirar("sei")
     for i, (data, unidade, descricao) in enumerate(_ANDAMENTOS):

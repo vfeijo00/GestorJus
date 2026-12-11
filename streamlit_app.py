@@ -867,26 +867,38 @@ def find_credencial_for_processo(numero: str):
     return None
 
 
+def dias_desde(momento: datetime) -> int:
+    """Quantos dias de calendário se passaram: ontem às 23h é "ontem" mesmo às 8h de hoje (não "0 dias")."""
+    return (date.today() - momento.date()).days
+
+
 def ultima_consulta_label(momento: datetime | None) -> str:
+    """ "Hoje às 14:32", "Ontem às 09:10" ou "05/12/2026 às 16:20"."""
     if not momento:
         return "Nunca consultado"
-    dias = (datetime.now() - momento).days
+    dias = dias_desde(momento)
+    dia = "Hoje" if dias <= 0 else "Ontem" if dias == 1 else f"{momento:%d/%m/%Y}"
+    return f"{dia} às {momento:%H:%M}"
+
+
+def _cor_ultima_consulta(momento: datetime | None) -> str:
+    """Verde se consultado hoje; amarelo até o prazo de Configurações › Alertas; vermelho depois."""
+    if not momento:
+        return ""
+    dias = dias_desde(momento)
     if dias <= 0:
-        return "Hoje"
-    return f"Há {dias} dia(s)"
+        return "background-color:#e5f2ec"
+    return "background-color:#fdf6e3" if dias <= st.session_state.prazo_sem_consulta_dias else "background-color:#fbe4de"
 
 
-def _ultima_consulta_row_style(row: pd.Series) -> list[str]:
-    label = row.get("Última consulta") or ""
-    color = ""
-    if label == "Hoje":
-        color = "background-color:#e5f2ec"
-    else:
-        match = re.match(r"Há (\d+) dia\(s\)", label)
-        if match:
-            dias = int(match.group(1))
-            color = "background-color:#fdf6e3" if dias <= st.session_state.prazo_sem_consulta_dias else "background-color:#fbe4de"
-    return [color if col == "Última consulta" else "" for col in row.index]
+def estilo_ultima_consulta(momentos: list[datetime | None]):
+    """Para Styler.apply(axis=None): pinta a coluna "Última consulta" pelos momentos, na ordem das linhas
+    (o rótulo traz a data, e não dá mais para tirar dele os dias)."""
+    def estilo(tabela: pd.DataFrame) -> pd.DataFrame:
+        cores = pd.DataFrame("", index=tabela.index, columns=tabela.columns)
+        cores["Última consulta"] = [_cor_ultima_consulta(momento) for momento in momentos]
+        return cores
+    return estilo
 
 
 CORES_RESPONSAVEL = ("#ece1f7", "#dff1e8", "#fde8d3", "#e1ecf7", "#f7e1ea", "#eef2d8", "#e4f3f2", "#f3e9dc")
@@ -2332,10 +2344,13 @@ def _colar_andamentos_sei(processo: dict, chave: str) -> None:
 
 def _quadro_colar_andamentos_sei(processo: dict) -> None:
     # O caminho principal é a extensão, que manda os andamentos sozinha; colar fica como alternativa.
+    loja = ler_config("EXTENSAO_SEI_URL")
+    instalar = (f'Ainda não tem a extensão? <a href="{html.escape(loja)}" target="_blank" rel="noopener noreferrer">'
+                "Instale pela Chrome Web Store</a> e conecte em <b>Configurações › Extensão do SEI</b>." if loja
+                else "Para instalar e conectar a extensão, vá em <b>Configurações › Extensão do SEI</b>.")
     status("<b>Mais fácil:</b> abra o processo no SEI, clique no ícone do gestorjus no Chrome e em "
            "<b>Enviar ao gestorjus</b>. Os andamentos chegam aqui sozinhos, em até "
-           f"{capturas_sei.INTERVALO_SEGUNDOS} segundos. Para instalar e conectar a extensão, vá em "
-           "<b>Configurações › Extensão do SEI</b>.", "ok")
+           f"{capturas_sei.INTERVALO_SEGUNDOS} segundos. {instalar}", "ok")
     with st.expander("Colar andamentos do SEI", expanded=False):
         _colar_andamentos_sei(processo, f"janela_{processo['org']}_{processo['number']}")
 
@@ -3780,15 +3795,24 @@ def _receber_capturas_sei() -> None:
         st.toast(aviso, icon=":material/sync:")
 
 
+@functools.lru_cache(maxsize=1)
+def _componente_codigo_extensao():
+    pasta = Path(__file__).parent / "assets"
+    return st.components.v2.component(
+        "gestorjus_codigo_extensao",
+        html='<div class="codigo-extensao"><div class="linha"><span class="codigo"></span>'
+             '<div class="relogio"><span class="tempo" role="timer"></span><div class="barra"><span></span></div></div>'
+             '<button class="copiar" type="button"></button></div><p class="aviso" aria-live="polite"></p></div>',
+        css=(pasta / "codigo_extensao.css").read_text(encoding="utf-8"),
+        js=(pasta / "codigo_extensao.js").read_text(encoding="utf-8"),
+    )
+
+
 def _config_extensao_sei() -> None:
     st.markdown('<div class="eyebrow">ENVIAR DO SEI COM UM CLIQUE</div>', unsafe_allow_html=True)
     st.caption("Com a extensão do gestorjus no Chrome, você abre o processo no SEI, clica em **Enviar ao gestorjus** "
                f"e os andamentos entram aqui sozinhos, em até {capturas_sei.INTERVALO_SEGUNDOS} segundos. É o jeito "
                "mais fácil de manter os processos do SEI em dia.")
-    url, chave = ler_config("SUPABASE_URL"), ler_config("SUPABASE_PUBLISHABLE_KEY")
-    if not (url and chave):
-        status("A conexão com a extensão não está configurada neste servidor.", "warn")
-        return
     escritorio_id = st.session_state["_perfil"]["escritorio_id"]
     try:
         conexoes = capturas_sei.listar_conexoes(escritorio_id)
@@ -3800,23 +3824,35 @@ def _config_extensao_sei() -> None:
     st.markdown("**1. Instale a extensão no Chrome**")
     loja = ler_config("EXTENSAO_SEI_URL")
     if loja:
+        # A extensão é "não listada" na loja: não aparece na busca, só abre por este link.
+        st.caption("A extensão não aparece na busca da Chrome Web Store: instale por este botão.")
         st.link_button(":material/extension: Abrir na Chrome Web Store", loja)
     else:
         st.caption("A extensão ainda não está na Chrome Web Store. Peça o arquivo ao administrador do gestorjus.")
 
     st.markdown("**2. Conecte a extensão ao escritório**")
-    codigo = st.session_state.get("_codigo_extensao")
+    gerado = st.session_state.get("_codigo_extensao")
+    codigo = gerado.get("codigo") if isinstance(gerado, dict) else None
     if codigo:
-        st.caption("Copie o código (ícone no canto do quadro), clique no ícone do gestorjus no Chrome e cole em "
-                   "**Conectar ao gestorjus**. O código aparece só agora; quem o tiver consegue enviar andamentos "
-                   "para o seu escritório.")
-        st.code(codigo, language=None, wrap_lines=True)
+        st.caption("Clique no ícone do gestorjus no Chrome, em **Conectar ao gestorjus**, e digite o código abaixo. "
+                   f"Ele vale por {capturas_sei.CODIGO_SEGUNDOS} segundos e uma vez só; se vencer, gere outro.")
+        # Os segundos que restam, pelo relógio do servidor; a contagem segue no navegador.
+        restante = capturas_sei.CODIGO_SEGUNDOS - (time.monotonic() - gerado["gerado_em"])
+        _componente_codigo_extensao()(
+            data={"codigo": codigo, "restante": round(restante, 1), "total": capturas_sei.CODIGO_SEGUNDOS},
+            key="extensao_codigo",
+        )
     else:
-        st.caption("Gere um código e cole na extensão. Cada pessoa da equipe pode ter o seu.")
-    if st.button(":material/key: Gerar código de conexão", key="extensao_gerar_codigo",
-                 type="secondary" if codigo else "primary"):
-        token = capturas_sei.criar_conexao(escritorio_id, st.session_state["_perfil"].get("id"))
-        st.session_state["_codigo_extensao"] = capturas_sei.montar_codigo(url, chave, token)
+        st.caption("Gere um código e digite na extensão. Cada pessoa da equipe conecta a sua.")
+    if st.button(":material/key: Gerar código de conexão" if not codigo else ":material/refresh: Gerar outro código",
+                 key="extensao_gerar_codigo", type="secondary" if codigo else "primary"):
+        # A hora é marcada antes de gravar: o banco conta os 60 s a partir da gravação, então o contador
+        # da tela zera um pouco antes do código vencer de fato, nunca depois.
+        gerado_em = time.monotonic()
+        st.session_state["_codigo_extensao"] = {
+            "codigo": capturas_sei.criar_codigo(escritorio_id, st.session_state["_perfil"].get("id")),
+            "gerado_em": gerado_em,
+        }
         st.rerun()
 
     if conexoes:
@@ -4249,8 +4285,11 @@ def novas_na_ultima_consulta(desc: dict) -> Optional[int]:
 
 
 def _consultado(momento: Optional[datetime]) -> str:
+    """ "consultado hoje às 14:32", "consultado ontem às 09:10" ou "consultado em 05/12/2026 às 16:20"."""
+    if not momento:
+        return "nunca consultado"
     rotulo = ultima_consulta_label(momento)
-    return "nunca consultado" if rotulo == "Nunca consultado" else f"consultado {rotulo.lower()}"
+    return f"consultado {rotulo.lower()}" if dias_desde(momento) <= 1 else f"consultado em {rotulo}"
 
 
 def _quando(momento: Optional[datetime]) -> str:
@@ -5411,6 +5450,7 @@ elif module == "Painel Geral":
             if not filtered_proc_refs:
                 status("Nenhum processo encontrado para os filtros selecionados.")
             else:
+                painel_proc_momentos = [ultima_consulta_de(kind, item) for kind, item in filtered_proc_refs]
                 painel_proc_rows = [
                     {
                         "Número do processo": item["number"],
@@ -5418,13 +5458,13 @@ elif module == "Painel Geral":
                         "Órgão": orgao_do_processo(kind, item),
                         "Interessado": item["label"] if kind == "DJe" else (item.get("interessado") or "não informado"),
                         "Responsável": item.get("responsavel") or "não informado",
-                        "Última consulta": ultima_consulta_label(ultima_consulta_de(kind, item)),
+                        "Última consulta": ultima_consulta_label(momento),
                         "Link": link_do_processo(kind, item),
                     }
-                    for kind, item in filtered_proc_refs
+                    for (kind, item), momento in zip(filtered_proc_refs, painel_proc_momentos)
                 ]
                 painel_proc_styler = estilizar_responsavel(pd.DataFrame(painel_proc_rows)).apply(
-                    _ultima_consulta_row_style, axis=1
+                    estilo_ultima_consulta(painel_proc_momentos), axis=None
                 )
                 selection = st.dataframe(
                     painel_proc_styler,
@@ -5503,6 +5543,8 @@ elif module == "Painel Geral":
                 if not filtered_cnpj_items:
                     status("Nenhum CNPJ encontrado para os filtros selecionados.")
                 else:
+                    painel_cnpj_momentos = [st.session_state.cnpj_query_timestamps.get(item["cnpj"])
+                                            for item in filtered_cnpj_items]
                     painel_cnpj_rows = [
                         {
                             "CNPJ": format_cnpj_br(item["cnpj"]),
@@ -5510,12 +5552,12 @@ elif module == "Painel Geral":
                             "Razão Social": item["label"],
                             "Interessado": item.get("interessado") or "não informado",
                             "Responsável": item.get("responsavel") or "não informado",
-                            "Última consulta": ultima_consulta_label(st.session_state.cnpj_query_timestamps.get(item["cnpj"])),
+                            "Última consulta": ultima_consulta_label(momento),
                         }
-                        for item in filtered_cnpj_items
+                        for item, momento in zip(filtered_cnpj_items, painel_cnpj_momentos)
                     ]
                     painel_cnpj_styler = estilizar_responsavel(pd.DataFrame(painel_cnpj_rows)).apply(
-                        _ultima_consulta_row_style, axis=1
+                        estilo_ultima_consulta(painel_cnpj_momentos), axis=None
                     )
                     cnpj_selection = st.dataframe(
                         painel_cnpj_styler,

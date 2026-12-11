@@ -50,6 +50,7 @@ from typing import Callable
 import streamlit as st
 
 from gestorjus import ASSETS, CONTEUDO, identidade
+from gestorjus.dados.config import ler_config
 
 # --------------------------------------------------------------------------- conteúdo
 
@@ -90,7 +91,8 @@ NAVEGACAO = (
         "colunas": 4,
         "botao": ("Ver novidades", "newsletter"),
         "itens": (
-            ("SEI", "Processos administrativos nos órgãos públicos, pelo acesso externo de cada órgão."),
+            ("SEI", "Processos administrativos nos órgãos públicos, pelo acesso externo de cada órgão e pela "
+                    "extensão do gestorjus para o Chrome."),
             ("DataJud", "Base nacional do CNJ com as movimentações dos processos judiciais."),
             ("DJEN", "Diário de Justiça Eletrônico Nacional: publicações e intimações dos tribunais."),
             ("PJe, eproc, e-SAJ e Projudi", "Processos judiciais desses sistemas, pelo DataJud e pelo DJEN."),
@@ -180,6 +182,9 @@ NEWSLETTER = {
     "rotulo": "Newsletter",
     "abertura": "Notícias do *mundo do direito* e do acompanhamento de processos.",
     "novidades": (
+        ("2026-12-10", "Extensão do SEI para o Chrome",
+         "Com um clique, os andamentos de um processo aberto no SEI vão para o painel do escritório. O link de "
+         "instalação está no rodapé desta página e no app, em Configurações › Extensão do SEI."),
         ("2026-12-01", "Resumo do dia com inteligência artificial",
          "Em estudo: um resumo em linguagem simples das movimentações do dia, com destaque para o que pede ação."),
         ("2026-11-18", "Novos conectores: DataJud, DJEN e Conecta TCU",
@@ -254,6 +259,9 @@ RODAPE = {
         ("Mensagem*", "mensagem", "textarea", True),
     ),
     "planos_opcoes": ("Teste", "Individual", "Equipe"),  # do campo "Plano de interesse"
+    # Link externo no fim da coluna "Menu", só quando EXTENSAO_SEI_URL está configurado (a extensão é
+    # "não listada" na Chrome Web Store: quem não tem o link não a encontra).
+    "extensao": "Extensão do SEI para o Chrome",
     "menu": (
         ("O gestorjus", "produto"),
         ("Funcionalidades", "recursos"),
@@ -271,8 +279,8 @@ RODAPE = {
 # Páginas legais (?pagina=termos | privacidade): o texto mora em conteudo/legal/<slug>.md. Estes endereços
 # vão na tela de consentimento do Google (Branding), então não mude os slugs sem atualizar lá.
 PAGINAS_LEGAIS = {
-    "termos": {"titulo": "Termos de Uso", "atualizado": datetime.date(2026, 12, 2)},
-    "privacidade": {"titulo": "Política de Privacidade", "atualizado": datetime.date(2026, 12, 2)},
+    "termos": {"titulo": "Termos de Uso", "atualizado": datetime.date(2026, 12, 10)},
+    "privacidade": {"titulo": "Política de Privacidade", "atualizado": datetime.date(2026, 12, 10)},
 }
 
 # --------------------------------------------------------------------------- aparência
@@ -1418,6 +1426,9 @@ def _formulario_contato() -> str:
 def _rodape(abrir_acesso: Callable[[str], None]) -> None:
     r = RODAPE
     menu = "".join(f'<a href="#{ancora}">{html.escape(nome)}</a>' for nome, ancora in r["menu"])
+    if loja := ler_config("EXTENSAO_SEI_URL"):
+        menu += (f'<a href="{html.escape(loja)}" target="_blank" rel="noopener noreferrer">'
+                 f'{html.escape(r["extensao"])} ↗</a>')
     contatos = "".join(
         f'<a href="{html.escape(link)}"{' target="_blank" rel="noopener noreferrer"' if link.startswith("http") else ""}>'
         f'{html.escape(texto)}</a>'

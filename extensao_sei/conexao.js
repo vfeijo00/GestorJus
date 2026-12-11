@@ -1,29 +1,33 @@
 /*
  * A ligação da extensão com o escritório no gestorjus.
  *
- * O código de conexão é gerado no app (Configurações › Extensão do SEI) e traz o endereço do Supabase,
- * a chave pública e um token: "gj1." + base64url de {"u": url, "k": chave, "t": token}. É o mesmo
- * formato de gestorjus/regras/capturas_sei.py (montar_codigo / ler_codigo).
+ * Para conectar, a pessoa digita o código curto que o app mostra (Configurações › Extensão do SEI), como
+ * K7MQ-3XPD. A extensão gera aqui um token aleatório e chama extensao.parear(codigo, token): o banco confere
+ * o código (vale 60 segundos, uma vez) e cria a conexão guardando só o sha256 do token. O endereço do
+ * Supabase e a chave pública vêm de config.js.
  *
- * A extensão chama só duas funções do banco, no esquema "extensao" da Data API do Supabase
- * (migracoes/0007_captura_do_sei.sql): verificar_conexao, ao conectar, e receber_andamentos, ao enviar.
- * Elas conferem o token antes de tudo e só guardam a captura na caixa de entrada do escritório; o app
- * importa de lá. A conexão fica em chrome.storage.local, só neste navegador.
+ * Depois, a extensão chama verificar_processo, ao abrir (para avisar se o processo não está cadastrado no
+ * painel), receber_andamentos, ao enviar, e desconectar, quando a pessoa desconecta por aqui. Todas no esquema "extensao" da Data API do Supabase
+ * (migrações 0007 e 0008); conferem o token antes de tudo. A conexão fica em chrome.storage.local, só
+ * neste navegador.
  */
-
-const PREFIXO_CODIGO = "gj1.";
 
 // Mensagens fixas que as funções do banco levantam, e o que dizer à pessoa.
 const ERROS = {
+  codigo_invalido:
+    "Código errado ou vencido. Ele vale por 60 segundos e uma vez só: gere outro no gestorjus, em Configurações › Extensão do SEI.",
   conexao_invalida:
-    "Esta conexão não vale mais (foi desfeita no gestorjus ou o código está errado). Gere um código novo em Configurações › Extensão do SEI.",
+    "Esta conexão não vale mais (foi desfeita no gestorjus). Gere um código novo em Configurações › Extensão do SEI.",
   captura_invalida: "Esta página tem andamentos demais para enviar de uma vez. Use Copiar e cole no gestorjus.",
   muitos_envios: "Muitos envios seguidos. Espere um minuto e tente de novo.",
   caixa_cheia:
     "Há muitos andamentos esperando no gestorjus. Abra o app para importá-los (ou descarte os de processos não cadastrados) e tente de novo.",
-  sem_rede: "Sem conexão com o gestorjus. Confira a internet e tente de novo.",
-  indisponivel: "O gestorjus não está aceitando envios agora. Use Copiar e cole no app, e avise o administrador.",
+  sem_rede: "A conexão com o gestorjus falhou. Confira a internet e tente de novo.",
+  demora: "A conexão com o gestorjus falhou: ele demorou para responder. Tente de novo em instantes.",
+  indisponivel: "A conexão com o gestorjus falhou: ele não está respondendo agora. Tente de novo em instantes; se continuar, use Copiar e avise o administrador.",
 };
+
+const TAMANHO_CODIGO = 8;
 
 class ErroGestorjus extends Error {
   constructor(codigo) {
@@ -32,19 +36,14 @@ class ErroGestorjus extends Error {
   }
 }
 
-function lerCodigo(codigo) {
-  const limpo = (codigo || "").replace(/\s+/g, "");
-  if (!limpo.startsWith(PREFIXO_CODIGO)) return null;
-  try {
-    const corpo = limpo.slice(PREFIXO_CODIGO.length).replace(/-/g, "+").replace(/_/g, "/");
-    const bytes = Uint8Array.from(atob(corpo + "=".repeat((4 - (corpo.length % 4)) % 4)), (c) => c.charCodeAt(0));
-    const dados = JSON.parse(new TextDecoder().decode(bytes));
-    if (!dados || ![dados.u, dados.k, dados.t].every((v) => typeof v === "string" && v)) return null;
-    if (!/^https:\/\//.test(dados.u) && !/^http:\/\/(localhost|127\.0\.0\.1)[:/]/.test(dados.u)) return null;
-    return { url: dados.u.replace(/\/+$/, ""), chave: dados.k, token: dados.t };
-  } catch {
-    return null;
-  }
+// Como o banco compara (extensao.parear e capturas_sei.normalizar_codigo): só letras e números, em maiúsculas.
+function normalizarCodigo(codigo) {
+  return (codigo || "").replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+}
+
+function gerarToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
 async function chamarGestorjus(conexao, funcao, corpo = {}) {
@@ -76,16 +75,40 @@ async function conexaoSalva() {
 }
 
 async function conectar(codigo) {
-  const conexao = lerCodigo(codigo);
-  if (!conexao) throw new ErroGestorjus("conexao_invalida");
-  const { escritorio } = await chamarGestorjus(conexao, "verificar_conexao");
+  const limpo = normalizarCodigo(codigo);
+  if (limpo.length !== TAMANHO_CODIGO) throw new ErroGestorjus("codigo_invalido");
+  const conexao = { url: GESTORJUS.url.replace(/\/+$/, ""), chave: GESTORJUS.chave, token: gerarToken() };
+  const { escritorio } = await chamarGestorjus(conexao, "parear", { codigo: limpo });
   const salva = { ...conexao, escritorio: escritorio || "" };
   await chrome.storage.local.set({ conexao: salva });
   return salva;
 }
 
-async function desconectar() {
+// Apaga a conexão deste navegador. Com `revogar` (a conexão salva), desfaz também no gestorjus
+// (extensao.desconectar, migração 0009), para ela sair da lista em Configurações › Extensão do SEI.
+// Devolve false se não deu para avisar o gestorjus: aí a conexão continua lá até alguém desconectar no app.
+async function desconectar(revogar = null) {
+  let avisado = true;
+  if (revogar) {
+    let relogio;
+    const limite = new Promise((_, recusar) => {
+      relogio = setTimeout(() => recusar(new ErroGestorjus("demora")), 6000);
+    });
+    try {
+      await Promise.race([chamarGestorjus(revogar, "desconectar"), limite]);
+    } catch {
+      avisado = false;
+    } finally {
+      clearTimeout(relogio);
+    }
+  }
   await chrome.storage.local.remove("conexao");
+  return avisado;
+}
+
+// { cadastrado: true | false | null }: null quando o número não tem dígitos.
+function verificarProcesso(conexao, processo) {
+  return chamarGestorjus(conexao, "verificar_processo", { processo: processo || "" });
 }
 
 function enviarAndamentos(conexao, dados) {
@@ -97,4 +120,4 @@ function enviarAndamentos(conexao, dados) {
   });
 }
 
-if (typeof module !== "undefined") module.exports = { lerCodigo };
+if (typeof module !== "undefined") module.exports = { normalizarCodigo, gerarToken };

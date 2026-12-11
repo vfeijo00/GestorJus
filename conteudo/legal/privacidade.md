@@ -2,7 +2,7 @@ O gestorjus usa seus dados só para prestar o serviço de acompanhamento process
 
 ## 1. Quem somos
 
-O gestorjus é uma plataforma de gestão e acompanhamento processual para escritórios de advocacia, mantida por **[preencher: nome ou razão social, CNPJ/CPF]**.
+O gestorjus é uma plataforma de gestão e acompanhamento processual para escritórios de advocacia, mantida por **Vinícius Silva Feijó**.
 
 - Para os dados da sua conta, o gestorjus é o **controlador**, nos termos da Lei nº 13.709/2018 (LGPD).
 - Para os dados de clientes e processos que o escritório cadastra, o escritório é o controlador e o gestorjus atua como **operador**, tratando esses dados só conforme as instruções do escritório.
@@ -19,7 +19,7 @@ O gestorjus é uma plataforma de gestão e acompanhamento processual para escrit
 | Andamentos do SEI | Número, órgão e Lista de Andamentos dos processos que você envia | Você, pela extensão do Chrome |
 | Uso técnico | Registros de erro e de acesso necessários ao funcionamento | Gerados automaticamente |
 
-**Extensão do Chrome (Captura do SEI).** A extensão só lê a aba em que você clica no ícone dela, e só a Lista de Andamentos e o cabeçalho do processo. Ela envia esses dados ao gestorjus apenas quando você clica em **Enviar ao gestorjus**, e somente para o escritório ao qual você a conectou com um código gerado no app. O código fica guardado só no seu navegador; desconectar no app (Configurações › Extensão do SEI) o invalida. A extensão não lê outras páginas, não guarda o seu histórico de navegação e não pede senha. Os andamentos enviados ficam numa caixa de entrada do escritório até o app importá-los, e são apagados 30 dias depois de importados.
+**Extensão do Chrome (Captura do SEI).** A extensão só lê a aba em que você clica no ícone dela, e só a Lista de Andamentos e o cabeçalho do processo. Ela envia os andamentos ao gestorjus apenas quando você clica em **Enviar ao gestorjus**, e somente para o escritório ao qual você a conectou com um código gerado no app. Quando está conectada, ao abrir num processo ela consulta o gestorjus só com o número do processo, para avisar se ele ainda não está cadastrado no seu painel. A conexão fica guardada só no seu navegador; desconectar no app (Configurações › Extensão do SEI) a invalida. A extensão não lê outras páginas, não guarda o seu histórico de navegação e não pede senha. Os andamentos enviados ficam numa caixa de entrada do escritório até o app importá-los, e são apagados 30 dias depois de importados.
 
 Não coletamos dados sensíveis (art. 5º, II, da LGPD) de forma intencional. Não insira esse tipo de dado em campos livres.
 
@@ -71,7 +71,7 @@ Alguns desses fornecedores podem guardar dados fora do Brasil. Nesses casos, a t
 - A comunicação com o app usa conexão segura (HTTPS).
 - Cada escritório só acessa os próprios dados.
 
-Guardamos os dados enquanto a conta estiver ativa. Se você pedir a exclusão, apagamos os dados em até **[preencher: prazo, ex.: 30 dias]**, salvo o que a lei exigir manter. Nenhum sistema é totalmente imune a incidentes. Se houver um incidente relevante, avisaremos os afetados e a ANPD, como manda a LGPD.
+Guardamos os dados enquanto a conta estiver ativa. Ao excluir a conta no app (Configurações › Conta), os dados são apagados na hora. Pedidos de exclusão feitos por e-mail são atendidos em até **15 dias**. Fica só o que a lei exigir manter. Nenhum sistema é totalmente imune a incidentes. Se houver um incidente relevante, avisaremos os afetados e a ANPD, como manda a LGPD.
 
 ## 7. Seus direitos
 
@@ -92,4 +92,4 @@ O gestorjus é destinado a profissionais e não é voltado a menores de 18 anos.
 
 Podemos atualizar esta política. Mudanças relevantes serão avisadas no app ou por e-mail antes de valer.
 
-Encarregado de dados (DPO) e contato: **[preencher: nome]**, **[preencher: e-mail de contato]**.
+Encarregado de dados (DPO) e contato: **Vinícius Silva Feijó**, gestorjussuporte@gmail.com.

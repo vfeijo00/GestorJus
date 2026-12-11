@@ -2,7 +2,7 @@ Ao criar uma conta ou usar o gestorjus, você aceita estes termos e a [Política
 
 ## 1. O serviço
 
-O gestorjus é uma plataforma on-line para escritórios de advocacia acompanharem processos, prazos e links de acesso, mantida por **[preencher: nome ou razão social, CNPJ/CPF]**. O serviço está em fase piloto: funções podem mudar, ser incluídas ou retiradas.
+O gestorjus é uma plataforma on-line para escritórios de advocacia acompanharem processos, prazos e links de acesso, mantida por **Vinícius Silva Feijó**. O serviço está em fase piloto: funções podem mudar, ser incluídas ou retiradas.
 
 ## 2. Conta e acesso
 
@@ -63,8 +63,8 @@ Podemos atualizar estes termos. Mudanças relevantes serão avisadas no app ou p
 
 ## 11. Lei e foro
 
-Estes termos seguem a lei brasileira. Fica eleito o foro da comarca de **[preencher: cidade/UF]**, ressalvado o foro do consumidor quando a lei o garantir.
+Estes termos seguem a lei brasileira. Fica eleito o foro da comarca de **Brasília/DF**, ressalvado o foro do consumidor quando a lei o garantir.
 
 ## 12. Contato
 
-Dúvidas sobre estes termos: **[preencher: e-mail de contato]**.
+Dúvidas sobre estes termos: gestorjussuporte@gmail.com.
