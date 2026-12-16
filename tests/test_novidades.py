@@ -43,3 +43,27 @@ def test_link_diferente_nao_vira_novidade_e_foto_vai_para_o_banco():
     novidades.registrar_consulta(item, "Diário (DJEN)", [{"Data": date(2026, 12, 1), "Origem": "https://a"}])
     item = persistencia.desserializar(persistencia.serializar(item))
     assert novidades.marcar(item, "Diário (DJEN)", [{"Data": date(2026, 12, 1), "Origem": "https://b"}]) == [False]
+
+
+def test_continua_nova_ate_alguem_abrir_a_tabela():
+    item: dict = {}
+    mais = [{"Data": date(2026, 12, 3), "Unidade": "GAB", "Descrição": "Despacho"}, *DEPOIS]
+    novidades.registrar_consulta(item, "SEI", ANTES, datetime(2026, 12, 7))
+    novidades.registrar_consulta(item, "SEI", DEPOIS, datetime(2026, 12, 8))  # ninguém abriu entre uma e outra
+    assert novidades.marcar(item, "SEI", mais) == [True, True, False]
+    assert novidades.por_ver(item, "SEI", mais) == 2
+    assert novidades.resumo(item, "SEI", 2).startswith("2 movimentações novas desde a última vez que a tabela foi aberta")
+
+    novidades.marcar_vista(item, "SEI")
+    assert novidades.por_ver(item, "SEI", mais) == 0
+    assert novidades.marcar(item, "SEI", mais) == [True, True, False]  # na tabela, segue destacada
+
+    novidades.registrar_consulta(item, "SEI", mais, datetime(2026, 12, 9))
+    assert novidades.marcar(item, "SEI", mais) == [False, False, False]
+
+
+def test_consulta_antiga_nao_muda_a_foto():
+    item: dict = {}
+    novidades.registrar_consulta(item, "SEI", ANTES, datetime(2026, 12, 8))
+    novidades.registrar_consulta(item, "SEI", DEPOIS, datetime(2026, 12, 7))
+    assert novidades.por_ver(item, "SEI", DEPOIS) == 1

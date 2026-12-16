@@ -33,7 +33,7 @@ e o app busca de lá:
    ar, mais de 8 s), o popup diz que a conexão com o gestorjus falhou e oferece **Tentar de novo**, sem envio.
 4. **Enviar ao gestorjus** chama `extensao.receber_andamentos` (Data API do Supabase, esquema `extensao`),
    que confere o token e grava em `public.capturas_sei`. O texto enviado é o mesmo do **Copiar**.
-5. O app confere a caixa a cada 30 s (`gestorjus/regras/capturas_sei.py`) e importa no processo de
+5. O app confere a caixa a cada 30 s (`gestorjus/regras/caixa_entrada.py`) e importa no processo de
    mesmo número (comparando só os dígitos). Sem processo cadastrado, a captura espera: entra quando o
    processo for cadastrado, ou é descartada em Configurações › Extensão do SEI.
 
@@ -47,9 +47,14 @@ o órgão é obrigatório). Ao conferir a caixa, o app vê que o número não es
 processo vem do id da captura: cada sessão aberta cria o mesmo processo e todas gravam a mesma lista.
 Se ninguém estiver com o app aberto, o processo entra quando alguém abrir.
 
+Com o processo **já no painel**, **Enviar ao gestorjus** usa a mesma função, só com órgão, forma de acesso e
+link: o app importa os andamentos e guarda o link se o processo ainda não tiver um (`capturas_sei.completar_link`).
+
 As sugestões do formulário estão em `cadastro.js` (testadas em `tests/test_extensao_cadastro.py`):
 - **Forma de acesso**, pelo endereço: pesquisa pública (`md_pesq_…`) é Consulta pública; acesso externo
-  é Restrito. Nos dois, o endereço da página fica como link de acesso. No SEI interno, Restrito sem link.
+  é Restrito. Nos dois, o endereço da página fica como link de acesso. No SEI interno é Restrito, e o link é
+  montado com o `id_procedimento`, sem o `infra_hash` da sessão: abre para quem tem login no SEI. A pessoa
+  pode mudar o link no formulário.
 - **Órgão**, de preferência como o escritório já cadastrou: o da página, se estiver na lista; senão o da
   lista que aparece no endereço (`sei.unb.br` → UnB); senão o da página; senão a sigla do endereço
   (`sei.cade.gov.br` → CADE).
@@ -61,8 +66,8 @@ As tabelas e funções estão em `migracoes/0007_captura_do_sei.sql`,
 
 ### Para ligar no Supabase (uma vez por projeto)
 
-1. `python migrar.py` (aplica da 0007 à 0010). Aplique a 0010 **antes** de publicar o app novo: ele lê a
-   coluna `cadastro` da caixa de entrada.
+1. `python migrar.py` (aplica da 0007 à 0011). Aplique a 0011 **antes** de publicar o app novo: ele lê as
+   colunas que ela cria na caixa de entrada. A extensão instalada não muda.
 2. **Project Settings › Data API**: ligue a Data API e deixe em **Exposed schemas** só `extensao`
    (tire o `public`). As tabelas não ficam acessíveis de qualquer jeito (RLS sem políticas e sem
    permissão para `anon`), mas assim só as funções da extensão aparecem.

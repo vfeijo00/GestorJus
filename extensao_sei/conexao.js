@@ -112,7 +112,13 @@ function verificarProcesso(conexao, processo) {
   return chamarGestorjus(conexao, "verificar_processo", { processo: processo || "" });
 }
 
-function enviarAndamentos(conexao, dados) {
+// O processo já está no painel. Com o link da página, vai por cadastrar_processo, que é a função que aceita o
+// link: o app importa os andamentos e só guarda o link se o processo ainda não tiver um.
+function enviarAndamentos(conexao, dados, sugestao) {
+  const { orgao, forma_acesso, link } = sugestao || {};
+  if (orgao && orgao.length <= 300 && link && link.length <= 2000) {
+    return cadastrarProcesso(conexao, dados, { orgao, forma_acesso, link });
+  }
   return chamarGestorjus(conexao, "receber_andamentos", {
     processo: dados.processo || "",
     orgao: dados.orgao || "",

@@ -123,6 +123,7 @@ as cores ficam em `RECURSOS` (`gestorjus/paginas/site_publico.py`).
 
 **Sino de avisos** (app). Retângulo de linha fina no alto à direita, com a quantidade de avisos. Aberto, fica
 chumbo como o item selecionado do menu, e a lista desce presa a ele. Sem círculo e sem sombra.
+Cada aviso é clicável na linha inteira; no pé, "Ver todas" abre a lista completa numa janela.
 
 **Texto no meio da altura.** Em botões, itens e cartões, o conteúdo fica centralizado na vertical. As regras que
 garantem isso ficam em "Texto no meio da altura", no CSS de `streamlit_app.py`.

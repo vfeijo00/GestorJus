@@ -131,11 +131,8 @@ def test_atualizar_chave_mescla_e_grava_cifrado(monkeypatch):
     monkeypatch.setenv("ENCRYPTION_KEY", Fernet.generate_key().decode())
     salvo = {"dados_cifrados": persistencia._cifrar(persistencia.serializar({"oauth_account": None, "extra": 1}))}
     gravado = {}
-    monkeypatch.setattr(persistencia.db, "carregar_estado", lambda esc, donos: [
-        {"dono": "usr-1", "chave": "email_sender_config", "dados": None, "dados_cifrados": salvo["dados_cifrados"]},
-    ])
-    monkeypatch.setattr(persistencia.db, "salvar_estado", lambda esc, dono, chave, **kw: gravado.update(
-        esc=esc, dono=dono, chave=chave, **kw))
+    monkeypatch.setattr(persistencia.db, "atualizar_estado", lambda esc, dono, chave, transformar, **kw: gravado.update(
+        esc=esc, dono=dono, chave=chave, **kw, **transformar({"dados": None, "dados_cifrados": salvo["dados_cifrados"]})))
 
     novo = persistencia.atualizar_chave("esc-1", "usr-1", "email_sender_config",
                                         lambda atual: {**atual, "oauth_account": "token"})

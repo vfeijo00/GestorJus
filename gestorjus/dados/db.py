@@ -9,7 +9,7 @@ provedor de banco) é só apontar a DATABASE_URL para outro lugar.
 from __future__ import annotations
 
 from functools import lru_cache
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
@@ -365,22 +365,42 @@ def carregar_estado(escritorio_id: str, donos: Iterable[str]) -> list[dict[str, 
     return [dict(linha) for linha in linhas]
 
 
-def salvar_estado(
+def atualizar_estado(
     escritorio_id: str,
     dono: str,
     chave: str,
+    transformar: Callable[[Optional[dict[str, Any]]], Optional[dict[str, Any]]],
     *,
-    dados_json: Optional[str],
-    dados_cifrados: Optional[str],
-    usuario_id: str,
+    usuario_id: Optional[str],
 ) -> None:
+    """Lê uma chave e grava o que `transformar` devolver, numa transação só. `transformar` recebe a linha atual
+    ({"dados", "dados_cifrados"}, ou None se não há) e devolve {"dados_json", "dados_cifrados"}, ou None para
+    não gravar. Outro que queira a mesma chave espera: entre ler e gravar, ninguém passa na frente.
+    `usuario_id` None: uma rotina automática."""
+    quem = {"escritorio_id": escritorio_id, "dono": dono, "chave": chave}
     with engine().begin() as conn:
+        # A trava é pelo nome, e não pela linha, para valer também na primeira gravação (ainda sem linha).
+        conn.execute(text("select pg_advisory_xact_lock(hashtextextended(:trava, 0))"),
+                     {"trava": f"estado_app:{escritorio_id}:{dono}:{chave}"})
+        linha = conn.execute(
+            text(
+                """
+                select dados::text as dados, dados_cifrados
+                  from public.estado_app
+                 where escritorio_id = cast(:escritorio_id as uuid) and dono = :dono and chave = :chave
+                """
+            ),
+            quem,
+        ).mappings().first()
+        novo = transformar(dict(linha) if linha else None)
+        if novo is None:
+            return
         conn.execute(
             text(
                 """
                 insert into public.estado_app
                        (escritorio_id, dono, chave, dados, dados_cifrados, atualizado_por)
-                values (cast(:escritorio_id as uuid), :dono, :chave, cast(:dados as jsonb),
+                values (cast(:escritorio_id as uuid), :dono, :chave, cast(:dados_json as jsonb),
                         :dados_cifrados, cast(:usuario_id as uuid))
                 on conflict (escritorio_id, dono, chave) do update
                    set dados = excluded.dados,
@@ -389,12 +409,5 @@ def salvar_estado(
                        atualizado_por = excluded.atualizado_por
                 """
             ),
-            {
-                "escritorio_id": escritorio_id,
-                "dono": dono,
-                "chave": chave,
-                "dados": dados_json,
-                "dados_cifrados": dados_cifrados,
-                "usuario_id": usuario_id,
-            },
+            {**quem, **novo, "usuario_id": usuario_id},
         )

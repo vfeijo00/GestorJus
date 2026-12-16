@@ -108,7 +108,7 @@ function campo(rotulo, valor, opcoes = {}) {
     for (const opcao of opcoes.select) entrada.append(elemento("option", null, opcao));
   } else {
     entrada.type = "text";
-    entrada.maxLength = 300;
+    entrada.maxLength = opcoes.maximo || 300;
     entrada.autocomplete = "off";
     if (opcoes.lista) entrada.setAttribute("list", opcoes.lista);
     if (opcoes.dica) entrada.placeholder = opcoes.dica;
@@ -133,16 +133,7 @@ function formularioCadastro() {
   const tipo = campo("Tipo de processo", sugestao.tipo, { dica: "Opcional" });
   const interessado = campo("Interessado", sugestao.interessado, { dica: "Opcional" });
   const forma = campo("Forma de acesso", sugestao.forma_acesso, { select: ["Consulta pública", "Restrito"] });
-  const nota = elemento("p", "nota");
-  const atualizarNota = () => {
-    nota.textContent = sugestao.link
-      ? "O endereço desta página fica guardado como link de acesso."
-      : forma.entrada.value === "Restrito"
-        ? "Sem link de acesso: cadastre o link depois, no gestorjus, em Links e E-mails."
-        : "";
-  };
-  forma.entrada.addEventListener("change", atualizarNota);
-  atualizarNota();
+  const link = campo("Link de acesso", sugestao.link, { dica: "https://…", maximo: 2000 });
 
   const cliente = campo("Cliente", "", { dica: "Opcional" });
   const parte = campo("Parte contrária", "", { dica: "Opcional" });
@@ -155,19 +146,19 @@ function formularioCadastro() {
     elemento("strong", null, "Processo novo no seu painel"),
     elemento("span", null, "Confira os dados e cadastre daqui mesmo: os andamentos vão junto."),
   );
-  const elementos = [titulo, listaOrgaos, orgao.caixa, tipo.caixa, interessado.caixa, forma.caixa, nota, mais];
+  const elementos = [titulo, listaOrgaos, orgao.caixa, tipo.caixa, interessado.caixa, forma.caixa, link.caixa, mais];
   const ler = () => ({
     orgao: orgao.entrada.value.trim(),
     tipo: tipo.entrada.value.trim(),
     interessado: interessado.entrada.value.trim(),
     forma_acesso: forma.entrada.value,
-    link: sugestao.link || "",
+    link: link.entrada.value.trim(),
     cliente: cliente.entrada.value.trim(),
     parte_contraria: parte.entrada.value.trim(),
     responsavel: responsavel.entrada.value.trim(),
   });
   const travar = () => {
-    for (const el of [orgao, tipo, interessado, forma, cliente, parte, responsavel]) el.entrada.disabled = true;
+    for (const el of [orgao, tipo, interessado, forma, link, cliente, parte, responsavel]) el.entrada.disabled = true;
   };
   return { elementos, ler, travar, foco: orgao.entrada };
 }
@@ -308,7 +299,7 @@ function mostrarProcesso() {
       principal.disabled = true;
       principal.textContent = "Enviando…";
       try {
-        const resposta = await enviarAndamentos(conexao, dados);
+        const resposta = await enviarAndamentos(conexao, dados, cadastrado ? sugestaoDeCadastro(dados, orgaos) : null);
         principal.textContent = "Enviado";
         if (resposta.cadastrado === false) {
           // O processo saiu do painel entre a conferência e o envio: o envio já foi, e fica esperando o cadastro.

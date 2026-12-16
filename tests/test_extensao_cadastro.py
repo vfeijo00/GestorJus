@@ -26,8 +26,12 @@ UNB = "https://sei.unb.br/sei/processo_acesso_externo_consulta.php?id_acesso_ext
 def test_forma_de_acesso_pelo_endereco():
     assert _rodar(f"c.formaDeAcesso({json.dumps(CADE)})") == {"forma_acesso": "Consulta pública", "link": CADE}
     assert _rodar(f"c.formaDeAcesso({json.dumps(UNB)})") == {"forma_acesso": "Restrito", "link": UNB}
-    interno = "https://sei.orgao.gov.br/sei/controlador.php?acao=procedimento_trabalhar"
-    assert _rodar(f"c.formaDeAcesso({json.dumps(interno)})") == {"forma_acesso": "Restrito", "link": ""}
+    # SEI interno: link sem o infra_hash da sessão, mesmo quando a pessoa chegou pela pesquisa rápida.
+    interno = ("https://sei.orgao.gov.br/sei/controlador.php?acao=procedimento_consultar_historico"
+               "&acao_origem=protocolo_pesquisa_rapida&id_procedimento=123&infra_sistema=1&infra_hash=abc")
+    assert _rodar(f"c.formaDeAcesso({json.dumps(interno)})") == {
+        "forma_acesso": "Restrito",
+        "link": "https://sei.orgao.gov.br/sei/controlador.php?acao=procedimento_trabalhar&id_procedimento=123"}
     assert _rodar('c.formaDeAcesso("")') == {"forma_acesso": "Restrito", "link": ""}
 
 

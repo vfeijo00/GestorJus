@@ -1,7 +1,8 @@
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from gestorjus.regras import capturas_sei
+from gestorjus.regras import caixa_entrada, capturas_sei
+from gestorjus.regras.andamentos_sei import ler_andamentos
 
 # O texto que a extensão envia é o mesmo que ela copia para colar.
 ENVIADO_PELA_EXTENSAO = (Path(__file__).parent / "fixtures" / "sei" / "unb_acesso_externo.txt").read_text(encoding="utf-8")
@@ -25,21 +26,21 @@ def test_codigo_digitado_de_qualquer_jeito_vale_o_mesmo():
 
 def test_acha_o_processo_pelos_digitos():
     processos = [{"number": "23106.000000/2023-00", "org": "UnB"}, {"number": "58000.012345/2026-11", "org": "MJ"}]
-    assert capturas_sei.processos_do_numero(processos, "23106000000202300") == [processos[0]]
-    assert capturas_sei.processos_do_numero(processos, " 58000.012345/2026-11 ") == [processos[1]]
-    assert capturas_sei.processos_do_numero(processos, "") == []
-    assert capturas_sei.processos_do_numero(processos, "99999.999999/2026-99") == []
+    assert caixa_entrada.processos_do_numero(processos, "23106000000202300") == [processos[0]]
+    assert caixa_entrada.processos_do_numero(processos, " 58000.012345/2026-11 ") == [processos[1]]
+    assert caixa_entrada.processos_do_numero(processos, "") == []
+    assert caixa_entrada.processos_do_numero(processos, "99999.999999/2026-99") == []
 
 
 def test_aplicar_importa_sem_repetir_e_usa_a_hora_da_captura():
     processo = {"number": "23106.000000/2023-00", "org": "UnB", "movements": [], "last_query": None}
     chegou = datetime(2026, 12, 10, 14, 0, tzinfo=timezone.utc)
-    assert capturas_sei.aplicar(processo, ENVIADO_PELA_EXTENSAO, chegou) == 5
+    assert caixa_entrada.aplicar(processo, ler_andamentos(ENVIADO_PELA_EXTENSAO), chegou) == 5
     assert processo["last_query"] == chegou.astimezone().replace(tzinfo=None)
     assert processo["last_query"].tzinfo is None  # o app guarda horários sem fuso
 
     # Reaplicar (outra sessão do escritório, ou uma captura mais antiga) não repete nem volta a hora.
-    assert capturas_sei.aplicar(processo, ENVIADO_PELA_EXTENSAO, chegou - timedelta(days=1)) == 0
+    assert caixa_entrada.aplicar(processo, ler_andamentos(ENVIADO_PELA_EXTENSAO), chegou - timedelta(days=1)) == 0
     assert len(processo["movements"]) == 5
     assert processo["last_query"] == chegou.astimezone().replace(tzinfo=None)
 
@@ -64,7 +65,7 @@ def test_cadastro_rapido_vira_processo_do_sei():
     assert processo["cadastro_extensao"]["por"] == "Vinícius"
     # O mesmo id em todas as sessões que importarem a captura: todas gravam a mesma lista.
     assert processo["id"] == capturas_sei.processo_da_captura(captura)["id"] == "x3f2a9c1e77b"
-    assert capturas_sei.aplicar(processo, captura["texto"], captura["recebida_em"]) == 5
+    assert caixa_entrada.aplicar(processo, ler_andamentos(captura["texto"]), captura["recebida_em"]) == 5
 
 
 def test_cadastro_rapido_desconfia_do_que_chega():
@@ -74,3 +75,15 @@ def test_cadastro_rapido_desconfia_do_que_chega():
     assert capturas_sei.processo_da_captura({**_captura_com_cadastro(), "cadastro": None}) is None
     assert capturas_sei.processo_da_captura({**_captura_com_cadastro(), "processo": "sem número"}) is None
     assert capturas_sei.processo_da_captura(_captura_com_cadastro(orgao="  ")) is None
+
+
+def test_completar_link_so_preenche_o_que_falta():
+    captura = {"cadastro": {"orgao": "UnB", "link": "https://sei.unb.br/x"}}
+    sem_link = {"number": "1", "link": ""}
+    assert capturas_sei.completar_link(sem_link, captura)
+    assert sem_link["link"] == "https://sei.unb.br/x"
+    com_link = {"number": "1", "link": "https://meu"}
+    assert not capturas_sei.completar_link(com_link, captura)
+    assert com_link["link"] == "https://meu"
+    assert not capturas_sei.completar_link({"number": "1"}, {"cadastro": None})
+    assert not capturas_sei.completar_link({"number": "1"}, {"cadastro": {"link": "javascript:alert(1)"}})

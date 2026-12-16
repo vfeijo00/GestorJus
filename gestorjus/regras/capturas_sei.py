@@ -2,13 +2,11 @@
 
 A extensão lê a Lista de Andamentos na página do SEI e grava na caixa de entrada do escritório
 (public.capturas_sei, migração 0007), pela função extensao.receber_andamentos da Data API do
-Supabase. O app confere a caixa a cada 30 s e importa cada captura no processo de mesmo número, com
-andamentos_sei.importar: o texto é o mesmo que a extensão copia para colar, então os dois caminhos
-(enviar e colar) passam pela mesma leitura.
+Supabase. Daí em diante o caminho é o de qualquer sistema (caixa_entrada.py e conectores.py): o app confere
+a caixa a cada 30 s e importa cada captura no processo de mesmo número. O texto é o mesmo que a extensão
+copia para colar, então os dois caminhos (enviar e colar) passam pela mesma leitura (andamentos_sei.py).
 
-Cada sessão aberta importa as capturas que chegaram depois que ela começou, além das que ninguém
-importou ainda. Como importar não repete andamentos, duas pessoas do escritório com o app aberto
-chegam ao mesmo resultado, e nenhuma delas grava por cima a importação da outra.
+Aqui fica só o que é do SEI: a conexão da extensão, o cadastro rápido e o link de acesso.
 
 Cadastro rápido (migração 0010): quando o processo ainda não está no painel, a extensão pode mandar, junto com
 os andamentos, os dados do processo (coluna "cadastro"). O app cria o processo com processo_da_captura e
@@ -26,16 +24,14 @@ from __future__ import annotations
 import hashlib
 import re
 import secrets
-from datetime import datetime
-from typing import Any, Iterable, Optional
+from typing import Any, Optional
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import text
 
 from gestorjus.dados import db
-from gestorjus.regras import andamentos_sei, detalhes_processo
+from gestorjus.regras import detalhes_processo
+from gestorjus.regras.caixa_entrada import digitos, hora_local
 
-INTERVALO_SEGUNDOS = 30  # de quanto em quanto tempo o app confere a caixa de entrada
-GUARDAR_DIAS = 30  # capturas já importadas ficam esse tempo e depois são apagadas
 CODIGO_SEGUNDOS = 60  # validade do código curto de conexão
 # Sem 0/O, 1/I/L e U: nada que se confunda ao ler ou digitar. 30^8 combinações, cada uma por 60 segundos.
 ALFABETO_CODIGO = "23456789ABCDEFGHJKMNPQRSTVWXYZ"
@@ -61,19 +57,6 @@ def hash_token(token: str) -> str:
 
 # --------------------------------------------------------------------------- importação
 
-def digitos(numero: str) -> str:
-    return re.sub(r"\D", "", numero or "")
-
-
-def processos_do_numero(processos: Iterable[dict], numero: str) -> list[dict]:
-    """Os processos cadastrados com o número da captura, comparando só os dígitos
-    ("23106.000000/2023-00" é o mesmo que "23106000000202300")."""
-    alvo = digitos(numero)
-    if not alvo:
-        return []
-    return [processo for processo in processos if digitos(processo.get("number")) == alvo]
-
-
 FORMAS_ACESSO = ("Restrito", "Consulta pública")  # as mesmas do cadastro no app (SEI_FORMAS_ACESSO)
 
 
@@ -86,7 +69,6 @@ def processo_da_captura(captura: dict[str, Any]) -> Optional[dict[str, Any]]:
     if not cadastro or not digitos(numero) or not orgao:
         return None
     forma = _texto(cadastro.get("forma_acesso"))
-    link = _texto(cadastro.get("link"))
     processo: dict[str, Any] = {
         "id": "x" + re.sub(r"[^0-9a-f]", "", str(captura.get("id") or "").lower())[:11],
         "number": numero,
@@ -96,10 +78,10 @@ def processo_da_captura(captura: dict[str, Any]) -> Optional[dict[str, Any]]:
         "sistema_origem": "SEI",
         "tipo": _texto(cadastro.get("tipo")),
         "forma_acesso": forma if forma in FORMAS_ACESSO else "Consulta pública",
-        "link": link if re.match(r"https?://", link, re.IGNORECASE) else "",
+        "link": _link(cadastro.get("link")),
         "movements": [],
         "last_query": None,
-        "cadastro_extensao": {"em": _hora_local(captura["recebida_em"]) if captura.get("recebida_em") else None,
+        "cadastro_extensao": {"em": hora_local(captura["recebida_em"]) if captura.get("recebida_em") else None,
                               "por": _texto(captura.get("enviada_por"))},
     }
     detalhes = detalhes_processo.limpar({"cliente": _texto(cadastro.get("cliente")),
@@ -109,26 +91,23 @@ def processo_da_captura(captura: dict[str, Any]) -> Optional[dict[str, Any]]:
     return processo
 
 
+def completar_link(processo: dict[str, Any], captura: dict[str, Any]) -> bool:
+    """Guarda no processo já cadastrado o link que veio com a captura, se ele ainda não tiver um. Um link que a
+    pessoa escolheu nunca é trocado. Devolve se guardou."""
+    link = _link((captura.get("cadastro") or {}).get("link"))
+    if not link or processo.get("link"):
+        return False
+    processo["link"] = link
+    return True
+
+
+def _link(valor: Any) -> str:
+    link = _texto(valor)
+    return link if re.match(r"https?://", link, re.IGNORECASE) else ""
+
+
 def _texto(valor: Any) -> str:
     return " ".join(str(valor).split()) if isinstance(valor, str) else ""
-
-
-def _hora_local(momento: datetime) -> datetime:
-    """O app guarda horários sem fuso (datetime.now()); o banco devolve com fuso."""
-    return momento.astimezone().replace(tzinfo=None) if momento.tzinfo else momento
-
-
-def aplicar(processo: dict[str, Any], texto: str, recebida_em: datetime) -> int:
-    """Importa a captura no processo e devolve quantos andamentos são novos.
-
-    A última consulta passa a ser a hora em que a captura chegou (não a hora em que esta sessão a
-    importou), e nunca volta para trás: reaplicar uma captura antiga não muda nada.
-    """
-    anterior = processo.get("last_query")
-    _, novos = andamentos_sei.importar(processo, texto)
-    recebida = _hora_local(recebida_em)
-    processo["last_query"] = max(anterior, recebida) if isinstance(anterior, datetime) else recebida
-    return novos
 
 
 # --------------------------------------------------------------------------- banco
@@ -192,65 +171,4 @@ def revogar_conexao(escritorio_id: str, conexao_id: str) -> None:
                 """
             ),
             {"id": conexao_id, "escritorio_id": escritorio_id},
-        )
-
-
-def buscar_capturas(escritorio_id: str, desde: datetime, excluir: Optional[Iterable[str]] = None) -> list[dict[str, Any]]:
-    """As que ninguém importou ainda e as que chegaram desde o início desta sessão, mais antigas primeiro.
-    `excluir`: as que esta sessão já importou (não precisam vir de novo, com o texto inteiro)."""
-    with db.engine().connect() as conn:
-        linhas = conn.execute(
-            text(
-                """
-                select c.id::text as id, c.processo, c.orgao, c.texto, c.total, c.recebida_em, c.importada_em,
-                       c.cadastro, coalesce(nullif(p.nome, ''), p.email, '') as enviada_por
-                  from public.capturas_sei c
-                  left join public.conexoes_extensao x on x.id = c.conexao_id
-                  left join public.perfis p on p.id = x.criado_por
-                 where c.escritorio_id = cast(:escritorio_id as uuid)
-                   and (c.importada_em is null or c.recebida_em >= :desde)
-                   and c.id::text <> all(cast(:excluir as text[]))
-                 order by c.recebida_em
-                 limit 200
-                """
-            ),
-            {"escritorio_id": escritorio_id, "desde": desde, "excluir": sorted(excluir or ())},
-        ).mappings().all()
-    return [dict(linha) for linha in linhas]
-
-
-def marcar_importadas(escritorio_id: str, ids: list[str]) -> None:
-    """Marca as capturas como importadas e apaga as importadas há mais de GUARDAR_DIAS dias."""
-    if not ids:
-        return
-    with db.engine().begin() as conn:
-        conn.execute(
-            text(
-                """
-                update public.capturas_sei set importada_em = now()
-                 where escritorio_id = cast(:escritorio_id as uuid) and id::text in :ids and importada_em is null
-                """
-            ).bindparams(bindparam("ids", expanding=True)),
-            {"escritorio_id": escritorio_id, "ids": ids},
-        )
-        conn.execute(
-            text(
-                """
-                delete from public.capturas_sei
-                 where escritorio_id = cast(:escritorio_id as uuid)
-                   and importada_em < now() - make_interval(days => :dias)
-                """
-            ),
-            {"escritorio_id": escritorio_id, "dias": GUARDAR_DIAS},
-        )
-
-
-def descartar(escritorio_id: str, captura_id: str) -> None:
-    with db.engine().begin() as conn:
-        conn.execute(
-            text(
-                "delete from public.capturas_sei "
-                "where id = cast(:id as uuid) and escritorio_id = cast(:escritorio_id as uuid)"
-            ),
-            {"id": captura_id, "escritorio_id": escritorio_id},
         )

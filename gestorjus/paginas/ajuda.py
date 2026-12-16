@@ -29,6 +29,8 @@ FERRAMENTAS = (
         Recurso("Ver o histórico", "Selecione uma linha e clique em **Atualizar**. A janela é a mesma "
                 "da página do item, em Processos e CNPJ."),
         Recurso("Consultar todos de uma vez", "Clique nas setas circulares acima da tabela.", "DJe"),
+        Recurso("Excluir", "Marque uma ou mais linhas (ou todas, no botão ao lado da lixeira) e clique na lixeira "
+                "acima da tabela. Uma janela mostra o que vai sair e pede a confirmação. Não dá para desfazer."),
     )),
     Ferramenta("Processos e CNPJ", ":material/folder_open:", "O cadastro e a página de cada item monitorado.",
                "Processos e CNPJ", (
@@ -73,7 +75,8 @@ FERRAMENTAS = (
                 "Na janela das movimentações (**Abrir tabela**), sincronize os e-mails de push ou cole o histórico do "
                 "Conecta TCU.", "TCU"),
         Recurso("Ver o que é novo", "Depois de cada consulta, a frase acima da tabela diz se veio movimentação nova. "
-                "As novas ficam destacadas e marcadas com **Nova**; na lista, o item ganha o selo de novas."),
+                "As novas ficam destacadas e marcadas com **Nova**; na lista, o item ganha o selo de novas "
+                "até alguém do escritório abrir a tabela."),
         Recurso("Informar as movimentações", "Acima da caixa de Fontes, clique no ícone de envelope, escolha um e-mail da "
                 "lista, revise e envie."),
         Recurso("Baixar o extrato", "Acima da caixa de Fontes, clique no ícone de download: sai o comprovante da checagem, "
@@ -95,7 +98,12 @@ FERRAMENTAS = (
         Recurso("Ver os avisos", "Clique no sino, no alto da tela. O número nele é o de links vencidos ou perto de "
                 "vencer."),
         Recurso("Últimas atualizações", "No alto do balão ficam os processos e CNPJs consultados por último, com quantas "
-                "movimentações novas cada consulta trouxe. Embaixo, os links vencidos e a vencer."),
+                "movimentações novas ninguém do escritório viu ainda. Embaixo, os links vencidos e a vencer."),
+        Recurso("Abrir um aviso", "Uma atualização abre direto a tabela de movimentações do processo ou CNPJ. Um link "
+                "vencendo abre a página do processo ou, sem processo vinculado, **Links e E-mails**."),
+        Recurso("Andamentos que acabaram de chegar", "Quando a extensão do SEI manda andamentos, um aviso aparece no alto à "
+                "direita por alguns segundos. Clique nele para abrir a tabela do processo.", "SEI"),
+        Recurso("Ver todas", "No pé do balão, **Ver todas** abre a lista com todas as atualizações e todos os links."),
         Recurso("Mudar a antecedência", "Em **Configurações**, na aba **Alertas**, defina quantos dias antes quer ser avisado."),
     )),
     Ferramenta("Configurações", ":material/settings:", "A sua conta, os dados, os alertas e a aparência.", "Configurações", (

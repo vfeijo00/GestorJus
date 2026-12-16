@@ -38,16 +38,22 @@ def ler_andamentos(texto: str) -> list[dict[str, Any]]:
     return andamentos
 
 
-def importar(processo: dict[str, Any], texto: str) -> tuple[int, int]:
-    """Guarda no processo os andamentos colados, sem repetir. Devolve (reconhecidos, novos)."""
-    lidos = ler_andamentos(texto)
+def guardar(processo: dict[str, Any], andamentos: list[dict[str, Any]]) -> int:
+    """Guarda no processo os andamentos já lidos, sem repetir. Devolve quantos são novos."""
     salvos = processo.setdefault("movements", [])
     novos = 0
-    for andamento in lidos:
+    for andamento in andamentos:
         if andamento not in salvos:
             salvos.append(andamento)
             novos += 1
     salvos.sort(key=lambda item: (item["data"], item["hora"]), reverse=True)
+    return novos
+
+
+def importar(processo: dict[str, Any], texto: str) -> tuple[int, int]:
+    """Guarda no processo os andamentos colados, sem repetir. Devolve (reconhecidos, novos)."""
+    lidos = ler_andamentos(texto)
+    novos = guardar(processo, lidos)
     if lidos:
         processo["last_query"] = datetime.now()
     return len(lidos), novos

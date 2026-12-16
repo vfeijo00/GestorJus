@@ -12,6 +12,7 @@ import time
 import urllib.parse
 import uuid
 import zlib
+import zlib
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import date, datetime, timedelta, timezone
 from email.mime.text import MIMEText
@@ -72,19 +73,21 @@ from gestorjus.integracoes.datajud_client import (  # noqa: E402
 )
 from gestorjus.paginas import ajuda, telas_acesso, tutoriais  # noqa: E402
 from gestorjus.regras import (  # noqa: E402
-    andamentos_sei, capturas_sei, detalhes_processo, documentos, exportacao, extrato_pdf, modelos_email, monitorados,
+    andamentos_sei, caixa_entrada, capturas_sei, conectores, detalhes_processo, documentos, exportacao, extrato_pdf, modelos_email, monitorados,
     novidades, onboarding,
 )
 
 logger = logging.getLogger(__name__)
 
 
-def _salvar_estado() -> None:
-    """Grava no banco o que mudou no estado do app (só com usuário logado e estado carregado)."""
+def _salvar_estado(trazer: bool = False) -> None:
+    """Grava no banco o que mudou no estado do app (só com usuário logado e estado carregado). Com `trazer`, o
+    que os outros mudaram já entra nesta sessão; só ao fim de uma execução completa e sem janela aberta."""
     perfil = st.session_state.get("_perfil")
     if not perfil or st.session_state.get("_estado_carregado") != perfil.get("escritorio_id"):
         return
-    falhas = persistencia.salvar_se_mudou(st.session_state, perfil["escritorio_id"], perfil["id"])
+    falhas = persistencia.salvar_se_mudou(st.session_state, perfil["escritorio_id"], perfil["id"],
+                                           trazer=trazer)
     if falhas and not st.session_state.get("_aviso_salvamento"):
         st.toast("Não foi possível salvar algumas alterações agora. Vamos tentar de novo na próxima ação.",
                  icon=":material/cloud_off:")
@@ -229,7 +232,8 @@ st.markdown(
        it, which pushed the page content down when the balloon appeared. display:contents
        removes that wrapper from layout entirely so only our position:fixed boxes remain. */
     [data-testid="stLayoutWrapper"]:has(> [class*="st-key-alerts_bell_button"]),
-    [data-testid="stLayoutWrapper"]:has(> [class*="st-key-global_alerts_panel"]) {
+    [data-testid="stLayoutWrapper"]:has(> [class*="st-key-global_alerts_panel"]),
+    [data-testid="stLayoutWrapper"]:has(> .st-key-popups) {
         display:contents !important;
     }
     /* Sino: retângulo de linha fina, com a quantidade de avisos. Aberto, fica cheio como o item do menu. */
@@ -249,27 +253,62 @@ st.markdown(
         position:fixed !important; top:calc(1.3rem + 35px); right:2rem; width:340px; gap:0 !important;
         z-index:70; background:var(--surface); border:1px solid var(--line-strong);
     }
-    .alertas { max-height:240px; overflow-y:auto; padding:.4rem 1.1rem 1rem; }
-    /* Últimas atualizações: em cima, com rolagem própria; o título fica parado. */
-    .alertas-secao { border-bottom:1px solid var(--line-strong); }
-    .alertas-secao h4 { margin:0; padding:.9rem 1.1rem .2rem; font:italic 500 16px/1.2 var(--gj-serifa); color:var(--teal); }
-    /* Dois cards à vista (todos com a mesma altura); os outros, na rolagem, parando sempre num card. */
-    .alertas.atualizacoes { max-height:96px; padding:0 1.1rem; margin-bottom:.6rem; scroll-snap-type:y mandatory; }
-    .alertas.atualizacoes div { height:48px; box-sizing:border-box; padding:.35rem 0; scroll-snap-align:start; }
-    .alertas.atualizacoes div p { display:flex; flex-direction:column; gap:.05rem; margin:0; min-width:0; }
-    .alertas.atualizacoes div b { font:500 12.5px/1.3 var(--gj-sans); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    .alertas.atualizacoes div small { color:var(--muted); font:400 11px/1.3 var(--gj-sans); overflow:hidden;
-        text-overflow:ellipsis; white-space:nowrap; }
-    .alertas.atualizacoes span { font-size:11px; }
-    .alertas div.nova::before { background:var(--teal); }
-    .alertas div.conferida::before { background:var(--line-strong); }
-    .alertas .vazio { margin:.4rem 0 0; color:var(--muted); font:400 13px/1.4 var(--gj-sans); }
-    .alertas h4 { margin:.8rem 0 .2rem; padding:0; font:italic 500 16px/1.2 var(--gj-serifa); color:var(--teal); }
-    .alertas div { display:flex; align-items:center; gap:.7rem; padding:.55rem 0; border-top:1px solid var(--line);
-        font:400 13.5px/1.3 var(--gj-sans); color:var(--ink); }
-    .alertas div::before { content:""; flex:none; width:7px; height:7px; background:var(--yellow); }
-    .alertas div.vencido::before { background:var(--coral); }
-    .alertas span { margin-left:auto; color:var(--muted); font-size:12.5px; white-space:nowrap; }
+    /* As duas listas do balão (atualizações e links), cada uma com a sua rolagem; o título fica parado. */
+    div[class*="st-key-avisos_lista_"] { gap:0 !important; padding:0 1.1rem; overflow-y:auto; flex-wrap:nowrap !important; }
+    div[class*="st-key-avisos_lista_"] > * { flex:none !important; }
+    .st-key-avisos_lista_atualizacoes { max-height:144px; margin-bottom:.6rem; scroll-snap-type:y mandatory; }
+    .st-key-avisos_lista_links { max-height:210px; padding-bottom:.6rem; border-top:1px solid var(--line-strong); }
+    .avisos-titulo { margin:0; padding:.9rem 1.1rem .4rem; font:italic 500 16px/1.2 var(--gj-serifa); color:var(--teal); }
+    .st-key-avisos_lista_links .avisos-titulo { padding:.8rem 0 .3rem; }
+    .avisos-vazio { margin:0; padding:0 1.1rem .9rem; color:var(--muted); font:400 13px/1.4 var(--gj-sans); }
+    /* Cada aviso é clicável inteiro: um botão invisível (st-key-aviso_abrir_) cobre a linha. */
+    div[class*="st-key-aviso_linha_"] { position:relative; gap:0 !important; scroll-snap-align:start;
+        border-top:1px solid var(--line); }
+    div[class*="st-key-aviso_linha_"]:hover { background:var(--paper); }
+    div[class*="st-key-aviso_linha_"]:hover .aviso b { text-decoration:underline; text-underline-offset:3px; }
+    div[class*="st-key-aviso_linha_"]:has(button:focus-visible) { outline:2px solid var(--btn-primary); outline-offset:-2px; }
+    div[class*="st-key-aviso_linha_"] [data-testid="stHtml"] { margin:0 !important; padding:0 !important; }
+    div[class*="st-key-aviso_abrir_"] { position:absolute !important; inset:0; z-index:2; margin:0 !important;
+        width:100% !important; height:100% !important; }
+    div[class*="st-key-aviso_abrir_"] > div { width:100% !important; height:100% !important; }
+    div[class*="st-key-aviso_abrir_"] button { width:100% !important; height:100% !important; min-height:0 !important;
+        opacity:0; cursor:pointer; border:0 !important; padding:0 !important; }
+    .aviso { display:flex; align-items:center; gap:.7rem; height:47px; box-sizing:border-box; color:var(--ink); }
+    .aviso::before { content:""; flex:none; width:7px; height:7px; background:var(--yellow); }
+    .aviso.vencido::before { background:var(--coral); }
+    .aviso.nova::before { background:var(--teal); }
+    .aviso.conferida::before { background:var(--line-strong); }
+    .aviso p { display:flex; flex-direction:column; gap:.05rem; margin:0; min-width:0; }
+    .aviso b, .aviso small { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .aviso b { font:500 12.5px/1.3 var(--gj-sans); }
+    .aviso small { color:var(--muted); font:400 11px/1.3 var(--gj-sans); }
+    .aviso span { margin-left:auto; color:var(--muted); font:400 11px/1.3 var(--gj-sans); white-space:nowrap; }
+    /* Pop-ups do que chegou da extensão: embaixo do sino, por cima do balão. Somem sozinhos; o mouse ou o foco
+       em cima segura. O botão invisível cobre o aviso todo, e o de fechar fica por cima dele. */
+    .st-key-popups { position:fixed !important; top:calc(1.3rem + 46px); right:2rem; width:340px !important;
+        z-index:90; gap:.5rem !important; pointer-events:none; }
+    div[class*="st-key-popup_item_"] { position:relative; gap:0 !important; pointer-events:auto; background:var(--surface);
+        border:1px solid var(--line-strong); border-left:3px solid var(--teal); box-shadow:var(--shadow-md);
+        animation:popup-some .4s ease 14s forwards; }
+    div[class*="st-key-popup_item_"]:hover, div[class*="st-key-popup_item_"]:focus-within { animation:none; }
+    @keyframes popup-some { to { opacity:0; visibility:hidden; } }
+    div[class*="st-key-popup_item_"]:has([class*="st-key-popup_abrir_"] button:focus-visible) {
+        outline:2px solid var(--btn-primary); outline-offset:2px; }
+    div[class*="st-key-popup_item_"] [data-testid="stHtml"] { margin:0 !important; padding:0 !important; }
+    .popup-aviso { padding:.75rem 2.4rem .75rem .9rem; color:var(--ink); }
+    .popup-aviso p { margin:0 0 .25rem; font:400 13px/1.45 var(--gj-sans); overflow-wrap:anywhere; }
+    .popup-aviso span { color:var(--teal); font:500 12px/1.3 var(--gj-sans); }
+    div[class*="st-key-popup_item_"]:hover .popup-aviso span { text-decoration:underline; text-underline-offset:3px; }
+    div[class*="st-key-popup_abrir_"] { position:absolute !important; inset:0; z-index:2; margin:0 !important;
+        width:100% !important; height:100% !important; }
+    div[class*="st-key-popup_abrir_"] > div { width:100% !important; height:100% !important; }
+    div[class*="st-key-popup_abrir_"] button { width:100% !important; height:100% !important; min-height:0 !important;
+        opacity:0; cursor:pointer; border:0 !important; padding:0 !important; }
+    div[class*="st-key-popup_fechar_"] { position:absolute !important; top:.3rem; right:.3rem; z-index:3;
+        width:auto !important; margin:0 !important; }
+    div[class*="st-key-popup_fechar_"] button { width:28px; height:28px; min-height:0; padding:0; border:0 !important;
+        background:transparent !important; box-shadow:none; color:var(--muted); }
+    div[class*="st-key-popup_fechar_"] button span[data-testid="stIconMaterial"] { font-size:16px !important; color:inherit !important; }
     /* Rodapé do balão: um link discreto, não um botão cheio. */
     div[class*="st-key-alerts_panel_footer"] { padding:.45rem 1.1rem .6rem; border-top:1px solid var(--line); }
     div[class*="st-key-alerts_panel_footer"] button {
@@ -937,6 +976,12 @@ def linhas_escolhidas(selecao) -> list[int]:
     return [escolha["cells"][0][0]] if escolha.get("cells") else []
 
 
+def chave_da_tabela(nome: str, itens: list[tuple[str, dict]]) -> str:
+    """A seleção de uma tabela é pela posição da linha. A chave muda com os itens mostrados (filtro, exclusão,
+    processo novo), para a seleção ser desfeita em vez de passar para outro item."""
+    return f"{nome}_{zlib.crc32('|'.join(ref_do_item(*par) for par in itens).encode())}"
+
+
 def estilizar_responsavel(df: pd.DataFrame):
     """Devolve um Styler que colore a coluna 'Responsável' com uma cor fixa por pessoa, se a coluna existir."""
     styler = df.style
@@ -982,15 +1027,20 @@ def campo_link_de_acesso(org: str, chave: str, link_atual: str = "") -> dict:
     órgão ou um novo. O novo é preenchido numa subjanela logo abaixo (o Streamlit não abre uma janela
     sobre outra) e só é guardado em Links e E-mails quando o processo é salvo, por `link_escolhido`."""
     credenciais = credenciais_com_link_do_orgao(org)
-    opcoes = ["(nenhum)"] + [credencial_link_label(c) for c in credenciais] + [NOVO_LINK]
     links = [c["link"] for c in credenciais]
+    rotulos = [credencial_link_label(c) for c in credenciais]
+    if link_atual and link_atual not in links:
+        # O link guardado só no processo (o que a extensão do SEI manda): sem esta opção, salvar o apagaria.
+        links.insert(0, link_atual)
+        rotulos.insert(0, f"Link atual · {_curto(link_atual, 60)}")
+    opcoes = ["(nenhum)"] + rotulos + [NOVO_LINK]
     inicial = links.index(link_atual) + 1 if link_atual in links else 0
     escolha = st.selectbox("Link de acesso", opcoes, index=inicial, key=f"{chave}_escolha")
     if escolha != NOVO_LINK:
-        if not credenciais:
+        if not links:
             st.caption(f"Nenhum link cadastrado para {org} ainda. Escolha \"{NOVO_LINK}\" para cadastrar um aqui mesmo.")
         posicao = opcoes.index(escolha)
-        return {"link": credenciais[posicao - 1]["link"] if posicao else ""}
+        return {"link": links[posicao - 1] if posicao else ""}
     with st.container(border=True, key=f"novo_link_{chave}"):
         st.markdown('<div class="subjanela-titulo">Novo link de acesso</div>', unsafe_allow_html=True)
         nome = st.text_input("Identificador", placeholder="Ex.: Link licitação 06/2026", key=f"{chave}_novo_nome")
@@ -1785,25 +1835,95 @@ def _quando_curto(momento: datetime) -> str:
     return f"há {dias} dias" if dias < 7 else f"{momento:%d/%m/%Y}"
 
 
-def _html_atualizacoes(atualizacoes: list[dict]) -> str:
-    """A lista de cima do balão: os últimos itens consultados, com o que a consulta trouxe."""
-    cartoes = []
+def _linha_de_aviso(chave: str, classe: str, titulo: str, detalhe: str, quando: str,
+                    ao_clicar: Callable, *args) -> None:
+    """Um aviso do balão ou da janela "Ver todas". A linha inteira é clicável (botão invisível, no CSS)."""
+    with st.container(key=f"aviso_linha_{chave}"):
+        st.html(f'<div class="aviso {classe}"><p><b>{html.escape(titulo)}</b><small>{html.escape(detalhe)}</small></p>'
+                f"<span>{html.escape(quando)}</span></div>")
+        if st.button(f"Abrir {titulo}", key=f"aviso_abrir_{chave}", on_click=ao_clicar, args=args):
+            # O callback já trocou de tela; falta recarregar o app, fora do balão ou da janela. O balão só fecha
+            # aqui: fechado no callback, esta linha não seria desenhada e o st.rerun() nunca aconteceria.
+            st.session_state[_BALAO_ABERTO] = False
+            st.rerun()
+
+
+def _linhas_de_atualizacoes(atualizacoes: list[dict], onde: str) -> None:
     for desc in atualizacoes:
-        novas = novas_na_ultima_consulta(desc)
+        novas = novas_por_ver(desc)
         detalhe = [cabecalho_do_item(desc)]
         if novas:
             detalhe.append(f"{novas} movimentaç{'ões novas' if novas != 1 else 'ão nova'}")
         elif novas == 0:
             detalhe.append("nada novo")
-        cartoes.append(
-            f'<div class="{"nova" if novas else "conferida"}"><p><b>{html.escape(desc["titulo"])}</b>'
-            f'<small>{html.escape(" · ".join(p for p in detalhe if p))}</small></p>'
-            f'<span>{_quando_curto(desc["ultima_consulta"])}</span></div>'
-        )
-    corpo = "".join(cartoes) or '<p class="vazio">Nenhum processo consultado ainda.</p>'
-    return f'<div class="alertas-secao"><h4>Últimas atualizações</h4><div class="alertas atualizacoes">{corpo}</div></div>'
+        _linha_de_aviso(f"{onde}_{_chave(desc['ref'])}", "nova" if novas else "conferida", desc["titulo"],
+                        " · ".join(p for p in detalhe if p), _quando_curto(desc["ultima_consulta"]),
+                        _abrir_atualizacao, desc)
 
 
+def _linhas_de_links(alerts: list[dict], onde: str) -> None:
+    for titulo, categoria, classe in (("Links vencidos", "Vencido", "vencido"), ("Links a vencer", "Em vencimento", "")):
+        do_grupo = sorted((a for a in alerts if a["categoria"] == categoria), key=lambda a: a["dias"])
+        if do_grupo:
+            st.html(f'<div class="avisos-titulo">{titulo}</div>')
+        for alert in do_grupo:
+            dias, item = alert["dias"], alert["item"]
+            prazo = "hoje" if dias == 0 else f"{'há' if dias < 0 else 'em'} {abs(dias)} dia{'s' if abs(dias) != 1 else ''}"
+            _linha_de_aviso(f"{onde}_link_{alert['index']}", classe, item.get("processo") or item.get("nome") or "Geral",
+                            item.get("org") or "", prazo, _abrir_aviso_de_link, item)
+
+
+def _abrir_atualizacao(desc: dict) -> None:
+    """Do aviso direto para a tabela de movimentações do item, aberta sobre a página dele."""
+    st.session_state.active_module = PROCESSOS_CNPJ
+    st.session_state.pc_secao = PC_SECOES[0]
+    _abrir_item(desc["ref"])
+    st.session_state[_TABELA_A_ABRIR] = desc["ref"]
+
+
+def _abrir_aviso_de_link(credencial: dict) -> None:
+    """Do link vencido para o processo dele; sem processo no painel, para a tabela de links de acesso."""
+    numero = credencial.get("processo")
+    for kind, itens in _grupos_monitorados() if numero else ():
+        for item in itens:
+            if kind == "SEI" and item["number"] == numero:
+                st.session_state.active_module = PROCESSOS_CNPJ
+                st.session_state.pc_secao = PC_SECOES[0]
+                _abrir_item(ref_do_item(kind, item))
+                return
+    st.session_state.pop("cred_filters", None)  # um filtro antigo poderia esconder o link
+    ir_para(f"Links e E-mails › {LE_SECOES[0]}")
+
+
+@dialogo("Notificações")
+def show_todas_notificacoes_dialog() -> None:
+    """Todos os avisos: cada processo e CNPJ já consultado e cada link vencido ou a vencer."""
+    alerts = collect_link_alerts()
+    atualizacoes = ultimas_atualizacoes(None)
+    aba_atualizacoes, aba_links = st.tabs([f"Atualizações ({len(atualizacoes)})", f"Links ({len(alerts)})"])
+    with aba_atualizacoes:
+        if not atualizacoes:
+            status("Nenhum processo consultado ainda.")
+        with st.container(key="avisos_todas_atualizacoes", gap=None):
+            _linhas_de_atualizacoes(atualizacoes, "todas")
+    with aba_links:
+        if not alerts:
+            status("Nenhum link vencido ou a vencer no momento.")
+        with st.container(key="avisos_todas_links", gap=None):
+            _linhas_de_links(alerts, "todas")
+
+
+@dialogo("Processos atualizados")
+def show_atualizacoes_do_lote_dialog(refs: list[str]) -> None:
+    """Os processos de um aviso de vários (uma consulta automática, por exemplo). Cada um leva à tabela dele."""
+    atualizados = [desc for desc in ultimas_atualizacoes(None) if desc["ref"] in refs]
+    if not atualizados:
+        status("Estes processos não estão mais no painel.")
+    with st.container(key="avisos_do_lote", gap=None):
+        _linhas_de_atualizacoes(atualizados, "lote")
+
+
+_TABELA_A_ABRIR = "_tabela_a_abrir"  # ref do item cuja tabela de movimentações abre junto com a página
 _BALAO_ABERTO = "_balao_notificacoes_aberto"
 
 
@@ -1838,23 +1958,79 @@ def render_alerts_panel() -> None:
         return
 
     with st.container(key="global_alerts_panel"):
-        st.html(_html_atualizacoes(atualizacoes))
-        if not alerts:
-            return
-        partes = []
-        for titulo, categoria, classe in (("Links vencidos", "Vencido", "vencido"), ("Links a vencer", "Em vencimento", "")):
-            do_grupo = sorted((a for a in alerts if a["categoria"] == categoria), key=lambda a: a["dias"])
-            if do_grupo:
-                partes.append(f"<h4>{titulo}</h4>")
-            for alert in do_grupo:
-                dias = alert["dias"]
-                prazo = "hoje" if dias == 0 else f"{'há' if dias < 0 else 'em'} {abs(dias)} dia{'s' if abs(dias) != 1 else ''}"
-                partes.append(f'<div class="{classe}">{html.escape(alert["item"].get("processo") or "Geral")}'
-                              f"<span>{prazo}</span></div>")
-        st.html(f'<div class="alertas">{"".join(partes)}</div>')
-        with st.container(key="alerts_panel_footer"):
-            if st.button(":material/forward_to_inbox: Solicitar novo link", key="alertas_solicitar_link"):
+        st.html('<div class="avisos-titulo">Últimas atualizações</div>')
+        if atualizacoes:
+            with st.container(key="avisos_lista_atualizacoes"):
+                _linhas_de_atualizacoes(atualizacoes, "balao")
+        else:
+            st.html('<p class="avisos-vazio">Nenhum processo consultado ainda.</p>')
+        if alerts:
+            with st.container(key="avisos_lista_links"):
+                _linhas_de_links(alerts, "balao")
+        with st.container(key="alerts_panel_footer", horizontal=True, horizontal_alignment="distribute"):
+            if st.button("Ver todas", key="alertas_ver_todas", help="Ver a lista com todas as notificações"):
+                show_todas_notificacoes_dialog()
+            if alerts and st.button(":material/forward_to_inbox: Solicitar novo link", key="alertas_solicitar_link"):
                 show_solicitar_link_dialog()
+
+
+def _tirar_da_lista(lista_chave: str, item: dict) -> bool:
+    """Tira `item` de st.session_state[lista_chave] (busca pelo próprio objeto), com os documentos dele."""
+    lista = st.session_state[lista_chave]
+    posicao = next((i for i, atual in enumerate(lista) if atual is item), None)
+    if posicao is None:
+        posicao = next((i for i, atual in enumerate(lista) if atual == item), None)
+    if posicao is None:
+        return False
+    lista.pop(posicao)
+    if kind := next((k for k, chave in LISTA_DO_ITEM.items() if chave == lista_chave), None):
+        _documentos_do_removido(kind, item)
+    if lista_chave == "processes" and st.session_state.get("process_number") == item.get("number"):
+        st.session_state.process_number = lista[0]["number"] if lista else ""
+    return True
+
+
+@dialogo("Excluir selecionados")
+def confirmar_exclusao_do_painel(itens: list[tuple[str, dict]]) -> None:
+    """Confirma e exclui os processos ou CNPJs marcados no Painel Geral."""
+    varios = len(itens) > 1
+    cnpj = itens[0][0] == "CNPJ"
+    nome = ("CNPJs" if varios else "CNPJ") if cnpj else ("processos" if varios else "processo")
+    st.markdown(f"Excluir **{len(itens)} {nome}**? Não dá para desfazer.")
+    with st.container(key="excluir_lista", height=220 if len(itens) > 6 else "content", border=False):
+        st.html("<br>".join(
+            html.escape(" · ".join(parte for parte in (
+                kind, format_cnpj_br(item["cnpj"]) if kind == "CNPJ" else item["number"],
+                (item.get("label") if kind in ("CNPJ", "DJe") else item.get("interessado")) or "") if parte))
+            for kind, item in itens))
+    st.caption(f"Os documentos guardados com {'eles' if varios else 'ele'} também são excluídos.")
+    cancelar_col, excluir_col = st.columns(2)
+    with cancelar_col:
+        if st.button("Cancelar", key="excluir_painel_cancelar", use_container_width=True):
+            st.rerun()
+    with excluir_col:
+        if st.button("Excluir", key="excluir_painel_confirmar", type="primary", use_container_width=True):
+            excluidos = sum(_tirar_da_lista(LISTA_DO_ITEM[kind], item) for kind, item in itens)
+            st.toast(f"{excluidos} {nome} excluído{'s' if varios else ''}.", icon=":material/delete:")
+            st.rerun()
+
+
+def _botao_selecionar_todos(chave: str, tabela: str, total: int, selecionadas: int) -> None:
+    """Marca todas as linhas mostradas na tabela (com o filtro e a busca de agora) ou, com todas marcadas, desmarca."""
+    todas = selecionadas == total
+
+    def alternar() -> None:
+        st.session_state[tabela] = {"selection": {"rows": [] if todas else list(range(total)), "columns": [], "cells": []}}
+
+    st.button(":material/deselect:" if todas else ":material/select_all:", key=chave, on_click=alternar,
+              help="Desmarcar todos" if todas else "Selecionar todos os itens da tabela")
+
+
+def _botao_excluir_do_painel(chave: str, itens: list[tuple[str, dict]]) -> None:
+    if st.button(":material/delete:", key=chave,
+                 help="Excluir os itens selecionados" if itens else "Marque uma ou mais linhas para excluir",
+                 disabled=not itens):
+        confirmar_exclusao_do_painel(itens)
 
 
 @dialogo("Excluir")
@@ -1869,16 +2045,7 @@ def confirmar_exclusao(descricao: str, lista_chave: str, item: dict, aviso: str)
             st.rerun()
     with excluir_col:
         if st.button("Excluir", key="excluir_confirmar", type="primary", use_container_width=True):
-            lista = st.session_state[lista_chave]
-            posicao = next((i for i, atual in enumerate(lista) if atual is item), None)
-            if posicao is None:
-                posicao = next((i for i, atual in enumerate(lista) if atual == item), None)
-            if posicao is not None:
-                lista.pop(posicao)
-                if kind := next((k for k, chave in LISTA_DO_ITEM.items() if chave == lista_chave), None):
-                    _documentos_do_removido(kind, item)
-                if lista_chave == "processes" and st.session_state.get("process_number") == item.get("number"):
-                    st.session_state.process_number = lista[0]["number"] if lista else ""
+            _tirar_da_lista(lista_chave, item)
             st.toast(aviso, icon=":material/delete:")
             st.rerun()
 
@@ -2169,9 +2336,11 @@ def format_date_br(value):
 ATUALIZAR_MOVIMENTACOES = "Atualizar movimentações"
 
 
-def rotulo_atualizar(selecionado: bool) -> str:
-    """O botão do painel diz o que falta enquanto nada está selecionado."""
-    return ":material/sync: Atualizar" if selecionado else "Selecione um item para atualizar"
+def rotulo_atualizar(selecionados: int) -> str:
+    """O botão do painel diz o que falta enquanto não há um item (e só um) selecionado."""
+    if selecionados > 1:
+        return "Selecione só um item para atualizar"
+    return ":material/sync: Atualizar" if selecionados else "Selecione um item para atualizar"
 # O botão que consulta a fonte de cada sistema, dentro da janela de movimentações.
 CONSULTAR_EM = {
     "SEI": "Consultar no SEI",
@@ -2221,6 +2390,7 @@ def tabela_movimentacoes(rows: list[dict], item: dict | None = None, fonte: str 
             lambda linha: [f"background-color:{COR_NOVIDADE}" if marcas[linha.name] else "" for _ in linha], axis=1
         )
     st.dataframe(tabela, use_container_width=True, hide_index=True, column_config=column_config)
+    novidades.marcar_vista(item, fonte)  # continua destacada aqui até a próxima consulta, mas sai dos avisos
 
 
 COR_NOVIDADE = "#ECEEDF"  # destaque_claro do DESIGN.md
@@ -2346,7 +2516,7 @@ def _colar_andamentos_sei(processo: dict, chave: str) -> None:
     texto = st.text_area("Andamentos", height=130, key=f"sei_colar_{chave}", label_visibility="collapsed",
                          placeholder="01/12/2026 10:30   UNIDADE   Processo recebido na unidade")
     if st.button("Importar", key=f"sei_importar_{chave}", type="primary"):
-        antes = movimentacoes_sei_processo(processo)
+        antes = movimentacoes_guardadas(processo)
         lidos, novos = andamentos_sei.importar(processo, texto)
         if lidos:
             novidades.registrar_consulta(processo, "SEI", antes)
@@ -2366,7 +2536,7 @@ def _quadro_colar_andamentos_sei(processo: dict) -> None:
                 else "Para instalar e conectar a extensão, vá em <b>Configurações › Extensão do SEI</b>.")
     status("<b>Mais fácil:</b> abra o processo no SEI, clique no ícone do gestorjus no Chrome e em "
            "<b>Enviar ao gestorjus</b>. Os andamentos chegam aqui sozinhos, em até "
-           f"{capturas_sei.INTERVALO_SEGUNDOS} segundos. {instalar}", "ok")
+           f"{caixa_entrada.INTERVALO_SEGUNDOS} segundos. {instalar}", "ok")
     with st.expander("Colar andamentos do SEI", expanded=False):
         _colar_andamentos_sei(processo, f"janela_{processo['org']}_{processo['number']}")
 
@@ -2381,7 +2551,7 @@ def abrir_movimentacoes_sei(processo: dict) -> None:
         consultar_rotulo=CONSULTAR_EM["SEI"],
         novidades_item=processo,
         fonte_unica="SEI",
-        refresh=lambda: {"rows": movimentacoes_sei_processo(processo),
+        refresh=lambda: {"rows": movimentacoes_guardadas(processo),
                          "ultima_atualizacao": processo.get("last_query")},
     )
 
@@ -2415,7 +2585,8 @@ def dje_djen_rows(numero: str) -> list[dict]:
     ]
 
 
-def movimentacoes_sei_processo(processo: dict) -> list[dict]:
+def movimentacoes_guardadas(processo: dict) -> list[dict]:
+    """As linhas da tabela de um processo que guarda as próprias movimentações (SEI e os próximos conectores)."""
     return [
         {"Data": parse_date_value(m.get("data")), "Unidade": m.get("unidade"), "Descrição": m.get("descricao")}
         for m in processo.get("movements", [])
@@ -3607,7 +3778,7 @@ def _dados_exportacao() -> dict[str, tuple]:
                                   movimento.get("Unidade") or movimento.get("Unidade/Órgão"), movimento.get("Descrição")))
 
     for p in st.session_state.sei_processes:
-        incluir("SEI", p, p["org"], p.get("last_query"), movimentacoes_sei_processo(p))
+        incluir("SEI", p, p["org"], p.get("last_query"), movimentacoes_guardadas(p))
     for p in st.session_state.processes:
         incluir("DJe", p, resolve_orgao_label(p["number"]), st.session_state.query_timestamps.get(p["number"]),
                 dje_datajud_rows(p["number"]), dje_djen_rows(p["number"]))
@@ -3738,27 +3909,31 @@ def _config_aparencia() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Captura do SEI: a extensão do Chrome manda os andamentos para a caixa de entrada do escritório
-# (capturas_sei.py) e o app os importa sozinho, a cada 30 s, no processo de mesmo número.
+# Caixa de entrada (caixa_entrada.py): a extensão do SEI e, no futuro, as consultas automáticas deixam nela as
+# movimentações, e o app as importa sozinho, a cada 30 s, no processo de mesmo número (conectores.py).
 # ---------------------------------------------------------------------------
 
-_AVISOS_CAPTURA = "_avisos_captura_sei"  # avisos guardados para depois do st.rerun(scope="app")
+_LOTE_A_ABRIR = "_lote_a_abrir"  # refs dos processos de um aviso de vários, para a janela com a lista deles
+_POPUPS = "_popups_captura"  # os avisos do que chegou na caixa de entrada, clicáveis, no alto à direita
+POPUP_SEGUNDOS = 60  # quando o aviso sai da lista; na tela ele some antes, pelo CSS (.st-key-popups)
 
 
 def _plural_andamentos(n: int) -> str:
     return f"{n} andamento{'s' if n != 1 else ''} novo{'s' if n != 1 else ''}"
 
 
-def _importar_capturas_sei() -> list[str]:
-    """Importa o que chegou da extensão e devolve os avisos. Uma captura com cadastro rápido cria o processo,
-    se ele ainda não estiver no painel. As outras capturas de um processo que não está cadastrado ficam
-    esperando: entram sozinhas quando ele for cadastrado (ou são descartadas em Configurações › Extensão do SEI)."""
+def _importar_capturas() -> list[dict]:
+    """Importa o que chegou na caixa de entrada, de todos os sistemas ativos, e devolve os avisos, já agrupados
+    (caixa_entrada.agrupar_avisos). Uma captura com cadastro rápido cria o processo, se ele ainda não estiver no
+    painel. As outras de um processo não cadastrado ficam esperando: entram sozinhas quando ele for cadastrado
+    (ou são descartadas em Configurações › Extensão do SEI)."""
     escritorio_id = st.session_state["_perfil"]["escritorio_id"]
     desde = st.session_state.setdefault("_capturas_desde", datetime.now(timezone.utc))
     try:
-        capturas = capturas_sei.buscar_capturas(escritorio_id, desde, excluir=st.session_state.get("_capturas_vistas"))
+        capturas = caixa_entrada.buscar(escritorio_id, [c.sistema for c in _conectores_ativos()], desde,
+                                        excluir=st.session_state.get("_capturas_vistas"))
     except Exception:
-        logger.warning("Não foi possível ler as capturas do SEI.", exc_info=True)
+        logger.warning("Não foi possível ler a caixa de entrada.", exc_info=True)
         return []
     vistas = st.session_state.setdefault("_capturas_vistas", set())
     avisadas = st.session_state.setdefault("_capturas_avisadas", set())
@@ -3766,61 +3941,118 @@ def _importar_capturas_sei() -> list[str]:
     for captura in capturas:
         if captura["id"] in vistas:
             continue
-        processos = capturas_sei.processos_do_numero(st.session_state.sei_processes, captura["processo"])
+        conector = conectores.CONECTORES[captura["sistema"]]
+        aviso = {"sistema": conector.sistema, "lote": captura["lote"], "automatica": captura["origem"] == "api",
+                 "ref": None, "novos": 0}
+        cadastrados = st.session_state[conector.lista]
+        processos = caixa_entrada.processos_do_numero(cadastrados, captura["processo"])
         cadastrado_agora = None
-        if not processos and (cadastrado_agora := capturas_sei.processo_da_captura(captura)):
+        if not processos and conector.cadastrar and (cadastrado_agora := conector.cadastrar(captura)):
             # Cadastro rápido pela extensão: o processo entra no painel (e o órgão, se for novo) antes dos andamentos.
-            st.session_state.sei_processes.append(cadastrado_agora)
-            if cadastrado_agora["org"] not in st.session_state.sei_orgaos:
-                st.session_state.sei_orgaos.append(cadastrado_agora["org"])
+            cadastrados.append(cadastrado_agora)
+            if conector.lista_orgaos and cadastrado_agora["org"] not in st.session_state[conector.lista_orgaos]:
+                st.session_state[conector.lista_orgaos].append(cadastrado_agora["org"])
             processos = [cadastrado_agora]
         if not processos:
-            esperando.append({chave: captura[chave] for chave in ("id", "processo", "orgao", "total", "recebida_em")})
+            esperando.append({chave: captura[chave]
+                              for chave in ("id", "sistema", "processo", "orgao", "total", "recebida_em")})
             if captura["id"] not in avisadas:
                 avisadas.add(captura["id"])
-                avisos.append(f"Chegaram andamentos do processo {captura['processo'] or 'sem número'}, que não está "
-                              "cadastrado. Cadastre o processo e eles entram sozinhos.")
+                avisos.append({**aviso, "texto":
+                               f"Chegaram andamentos do processo {captura['processo'] or 'sem número'}, que não está "
+                               "cadastrado. Cadastre o processo e eles entram sozinhos."})
             continue
-        novos = 0
+        movimentos = conector.ler(captura)
+        novos, link_guardado = 0, False
         for processo in processos:
-            antes = movimentacoes_sei_processo(processo)
-            n = capturas_sei.aplicar(processo, captura["texto"], captura["recebida_em"])
-            novidades.registrar_consulta(processo, "SEI", antes, quando=processo["last_query"])
-            novos = max(novos, n)
+            # Um link já cadastrado em Links e E-mails para o processo também conta: não é coberto pelo da página.
+            if conector.completar and not (find_credencial_for_processo(processo["number"]) or {}).get("link"):
+                link_guardado = conector.completar(processo, captura) or link_guardado
+            antes = movimentacoes_guardadas(processo)
+            novos = max(novos, caixa_entrada.aplicar(processo, movimentos, captura["recebida_em"]))
+            novidades.registrar_consulta(processo, conector.fonte, antes, quando=processo["last_query"])
         vistas.add(captura["id"])
         if captura["importada_em"] is None:
             importadas.append(captura["id"])
         numero = processos[0]["number"]
         if cadastrado_agora:
-            por = cadastrado_agora["cadastro_extensao"]["por"]
-            avisos.append(f"Processo {numero} cadastrado pela extensão do SEI" + (f" por {por}" if por else "")
-                          + (f", com {novos} andamento{'s' if novos != 1 else ''}." if novos else "."))
+            por = (cadastrado_agora.get("cadastro_extensao") or {}).get("por")
+            texto = (f"Processo {numero} cadastrado pela extensão do {conector.sistema}" + (f" por {por}" if por else "")
+                     + (f", com {novos} andamento{'s' if novos != 1 else ''}." if novos else "."))
         else:
-            avisos.append(f"{_plural_andamentos(novos).capitalize()} do SEI no processo {numero}." if novos
-                          else f"Andamentos do processo {numero} conferidos: nada novo.")
+            texto = ((f"{_plural_andamentos(novos).capitalize()} do {conector.sistema} no processo {numero}." if novos
+                      else f"Andamentos do processo {numero} conferidos: nada novo.")
+                     + (" O link de acesso foi guardado." if link_guardado else ""))
+        avisos.append({**aviso, "ref": ref_do_item(conector.sistema, processos[0]), "novos": novos, "texto": texto})
     st.session_state["_capturas_esperando"] = esperando
     if importadas:
+        # O processo vai para o banco antes de a captura sair da caixa: se a gravação falhar, ela continua lá.
+        _salvar_estado()
+        if st.session_state.get("_aviso_salvamento"):
+            return caixa_entrada.agrupar_avisos(avisos)
         try:
-            capturas_sei.marcar_importadas(escritorio_id, importadas)
+            caixa_entrada.marcar_importadas(escritorio_id, importadas)
         except Exception:
-            logger.warning("Não foi possível marcar as capturas do SEI como importadas.", exc_info=True)
-    return avisos
+            logger.warning("Não foi possível marcar as capturas como importadas.", exc_info=True)
+    return caixa_entrada.agrupar_avisos(avisos)
 
 
-@st.fragment(run_every=capturas_sei.INTERVALO_SEGUNDOS)
-@_com_salvamento
-def _receber_capturas_sei() -> None:
-    """Confere a caixa de entrada da extensão. Com algo importado, recarrega o app para as tabelas
-    mostrarem os andamentos novos, menos com uma janela aberta, que fecharia."""
-    importados_antes = len(st.session_state.get("_capturas_vistas") or ())
-    avisos = _importar_capturas_sei()
-    if not avisos:
+def _conectores_ativos() -> list[conectores.Conector]:
+    return [conector for conector in conectores.CONECTORES.values() if conector_ativo(conector.sistema)]
+
+
+def _abrir_popup(ref: Optional[str], refs: list[str]) -> None:
+    """Do pop-up para a tabela do processo; de um aviso de vários, para a lista deles; sem processo, para o
+    Cadastro."""
+    if refs:
+        # A janela abre na execução completa: presa a este fragment, fecharia na próxima conferência da caixa.
+        st.session_state[_LOTE_A_ABRIR] = refs
+    elif desc := achar_item(ref):
+        _abrir_atualizacao(desc)
+    else:
+        ir_para(f"{PROCESSOS_CNPJ} › Cadastro")
+
+
+def _fechar_popup(popup_id: str) -> None:
+    st.session_state[_POPUPS] = [p for p in st.session_state.get(_POPUPS) or () if p["id"] != popup_id]
+
+
+def _render_popups() -> None:
+    """Os avisos do que acabou de chegar. O st.toast não aceita clique, por isso são desenhados aqui."""
+    agora = time.time()
+    popups = [p for p in st.session_state.get(_POPUPS) or () if agora - p["em"] < POPUP_SEGUNDOS]
+    st.session_state[_POPUPS] = popups
+    if not popups:
         return
-    if len(st.session_state["_capturas_vistas"]) > importados_antes and not st.session_state.get("_dialogo_aberto"):
-        st.session_state[_AVISOS_CAPTURA] = avisos
+    with st.container(key="popups"):
+        for popup in popups[-4:]:
+            with st.container(key=f"popup_item_{popup['id']}"):
+                st.html(f'<div class="popup-aviso" role="status"><p>{html.escape(popup["texto"])}</p>'
+                        f'<span>{"Ver processos" if popup["refs"] else "Abrir processo" if popup["ref"] else "Abrir cadastro"}</span></div>')
+                if st.button(popup["texto"], key=f"popup_abrir_{popup['id']}", on_click=_abrir_popup,
+                             args=(popup["ref"], popup["refs"])):
+                    # Só sai da lista aqui: tirado no callback, o botão não seria desenhado nem o app recarregado.
+                    _fechar_popup(popup["id"])
+                    st.session_state[_BALAO_ABERTO] = False
+                    st.rerun()
+                st.button(":material/close:", key=f"popup_fechar_{popup['id']}", on_click=_fechar_popup,
+                          args=(popup["id"],))
+
+
+@st.fragment(run_every=caixa_entrada.INTERVALO_SEGUNDOS)
+@_com_salvamento
+def _receber_capturas() -> None:
+    """Confere a caixa de entrada e mostra os avisos. Com algo importado, recarrega o app para as
+    tabelas mostrarem os andamentos novos, menos com uma janela aberta, que fecharia."""
+    importados_antes = len(st.session_state.get("_capturas_vistas") or ())
+    avisos = _importar_capturas()
+    chegou = len(st.session_state.get("_capturas_vistas") or ()) > importados_antes
+    if avisos:
+        st.session_state[_POPUPS] = [*(st.session_state.get(_POPUPS) or ()),
+                                     *({**aviso, "id": uuid.uuid4().hex[:8], "em": time.time()} for aviso in avisos)]
+    if chegou and not st.session_state.get("_dialogo_aberto"):
         st.rerun(scope="app")
-    for aviso in avisos:
-        st.toast(aviso, icon=":material/sync:")
+    _render_popups()
 
 
 @functools.lru_cache(maxsize=1)
@@ -3839,7 +4071,7 @@ def _componente_codigo_extensao():
 def _config_extensao_sei() -> None:
     st.markdown('<div class="eyebrow">ENVIAR DO SEI COM UM CLIQUE</div>', unsafe_allow_html=True)
     st.caption("Com a extensão do gestorjus no Chrome, você abre o processo no SEI, clica em **Enviar ao gestorjus** "
-               f"e os andamentos entram aqui sozinhos, em até {capturas_sei.INTERVALO_SEGUNDOS} segundos. É o jeito "
+               f"e os andamentos entram aqui sozinhos, em até {caixa_entrada.INTERVALO_SEGUNDOS} segundos. É o jeito "
                "mais fácil de manter os processos do SEI em dia.")
     escritorio_id = st.session_state["_perfil"]["escritorio_id"]
     try:
@@ -3898,7 +4130,7 @@ def _config_extensao_sei() -> None:
                     st.toast("Extensão desconectada.", icon=":material/link_off:")
                     st.rerun()
 
-    esperando = st.session_state.get("_capturas_esperando") or []
+    esperando = [c for c in st.session_state.get("_capturas_esperando") or [] if c["sistema"] == "SEI"]
     if esperando:
         st.markdown('<div class="eyebrow">ESPERANDO O PROCESSO SER CADASTRADO</div>', unsafe_allow_html=True)
         st.caption("Andamentos enviados de processos que não estão cadastrados. Cadastre o processo e eles entram "
@@ -3909,8 +4141,9 @@ def _config_extensao_sei() -> None:
                             f"{html.escape(captura['orgao'] or 'órgão não informado')} · {captura['total']} andamentos · "
                             f"{_hora_local(captura['recebida_em']):%d/%m/%Y %H:%M}")
                 if st.button(":material/delete:", key=f"extensao_descartar_{captura['id']}", help="Descartar"):
-                    capturas_sei.descartar(escritorio_id, captura["id"])
-                    st.session_state["_capturas_esperando"] = [c for c in esperando if c["id"] != captura["id"]]
+                    caixa_entrada.descartar(escritorio_id, captura["id"])
+                    st.session_state["_capturas_esperando"] = [
+                        c for c in st.session_state["_capturas_esperando"] if c["id"] != captura["id"]]
                     st.rerun()
 
 
@@ -4041,7 +4274,7 @@ if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
         st.stop()
     st.session_state["_estado_carregado"] = _perfil_logado["escritorio_id"]
     st.session_state["_capturas_desde"] = datetime.now(timezone.utc)
-    for _chave_captura in ("_capturas_vistas", "_capturas_avisadas", "_capturas_esperando", "_codigo_extensao"):
+    for _chave_captura in ("_capturas_vistas", "_capturas_avisadas", "_capturas_esperando", "_codigo_extensao", _POPUPS):
         st.session_state.pop(_chave_captura, None)
     st.session_state.pop(telas_acesso.EXTRAS_PRIMEIRO_ACESSO, None)
     st.session_state.pop("process_number", None)
@@ -4052,9 +4285,6 @@ if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
         st.session_state.color_palette = PALETA_PADRAO
     if COLOR_PALETTES.get(st.session_state.color_palette) is not _active_palette:
         st.rerun()  # a paleta salva é diferente da aplicada no topo desta execução
-
-for _aviso_captura in st.session_state.pop(_AVISOS_CAPTURA, None) or ():
-    st.toast(_aviso_captura, icon=":material/sync:")
 
 if "_aviso_perfil" in st.session_state:
     _texto_aviso, _icone_aviso = st.session_state.pop("_aviso_perfil")
@@ -4091,8 +4321,8 @@ def _tcu_paste_import_widget(proc: dict) -> None:
             else:
                 st.warning("Nenhuma movimentação nova reconhecida nesse texto.")
 
-def abrir_movimentacoes_item(kind: str, item: dict) -> None:
-    """Abre a janela "Atualizar movimentações" de um processo (DJe, SEI, TCU) ou CNPJ."""
+def abrir_movimentacoes_item(kind: str, item: dict, fonte: Optional[str] = None) -> None:
+    """Abre a janela "Atualizar movimentações" de um processo (DJe, SEI, TCU) ou CNPJ, na fonte pedida."""
     if kind == "DJe":
         show_movimentacoes_dialog(
             f"{item['label']} · {item['number']}",
@@ -4109,7 +4339,7 @@ def abrir_movimentacoes_item(kind: str, item: dict) -> None:
                 "Movimentações (DataJud)": dje_datajud_rows(item["number"]),
                 "Diário (DJEN)": dje_djen_rows(item["number"]),
             },
-            default_source="Movimentações (DataJud)",
+            default_source=fonte or "Movimentações (DataJud)",
             notice=lambda numero=item["number"]: _render_dje_dialog_notices(numero),
             ajuda=MONITORAMENTO_INFO["DJe"],
             consultar_rotulo=CONSULTAR_EM["DJe"],
@@ -4133,7 +4363,7 @@ def abrir_movimentacoes_item(kind: str, item: dict) -> None:
                 "Push": movimentacoes_tcu_processo(item),
                 "Conecta TCU": movimentacoes_tcu_conecta(item),
             },
-            default_source="Push",
+            default_source=fonte or "Push",
             source_widgets={"Conecta TCU": lambda proc=item: _tcu_paste_import_widget(proc)},
             sincronizar_action=sincronizar_tcu_push,
             sincronizar_disabled=not _tcu_conectado_painel,
@@ -4243,7 +4473,7 @@ def descrever_item(kind: str, item: dict) -> dict:
         titulo, nome = item["number"], item.get("label") or ""
         tipo = (_dados_datajud(item["number"]).get("classe") or {}).get("nome") or item.get("tipo")
     elif kind == "SEI":
-        fontes = {"SEI": movimentacoes_sei_processo(item)}
+        fontes = {"SEI": movimentacoes_guardadas(item)}
         titulo, nome, tipo = item["number"], item.get("interessado") or "", item.get("tipo")
     else:
         fontes = {"Push": movimentacoes_tcu_processo(item), "Conecta TCU": movimentacoes_tcu_conecta(item)}
@@ -4282,12 +4512,12 @@ def itens_monitorados() -> list[dict]:
 ULTIMAS_ATUALIZACOES = 10  # itens na lista de cima das notificações
 
 
-def ultimas_atualizacoes() -> list[dict]:
-    """Os processos e CNPJs consultados ou atualizados por último, o mais recente primeiro."""
+def ultimas_atualizacoes(limite: Optional[int] = ULTIMAS_ATUALIZACOES) -> list[dict]:
+    """Os processos e CNPJs consultados ou atualizados por último, o mais recente primeiro. Sem limite, todos."""
     consultados = [(ultima_consulta_de(kind, item), kind, item)
                    for kind, itens in _grupos_monitorados() for item in itens]
     consultados = sorted((c for c in consultados if isinstance(c[0], datetime)), key=lambda c: c[0], reverse=True)
-    return [descrever_item(kind, item) for _, kind, item in consultados[:ULTIMAS_ATUALIZACOES]]
+    return [descrever_item(kind, item) for _, kind, item in consultados[:limite]]
 
 
 def achar_item(ref: Optional[str]) -> Optional[dict]:
@@ -4310,11 +4540,11 @@ def cabecalho_do_item(desc: dict) -> str:
     return " · ".join(vistas)
 
 
-def novas_na_ultima_consulta(desc: dict) -> Optional[int]:
-    """Quantas movimentações a última consulta trouxe, somando as fontes. None se nunca se soube (novidades.py)."""
-    marcas = [novidades.marcar(desc["item"], fonte, linhas) for fonte, linhas in desc["fontes"].items()]
-    conhecidas = [marca for marca in marcas if marca is not None]
-    return sum(sum(marca) for marca in conhecidas) if conhecidas else None
+def novas_por_ver(desc: dict) -> Optional[int]:
+    """Quantas movimentações novas ninguém viu ainda, somando as fontes. None se nunca se soube (novidades.py)."""
+    contagens = [novidades.por_ver(desc["item"], fonte, linhas) for fonte, linhas in desc["fontes"].items()]
+    conhecidas = [n for n in contagens if n is not None]
+    return sum(conhecidas) if conhecidas else None
 
 
 def _consultado(momento: Optional[datetime]) -> str:
@@ -4363,7 +4593,7 @@ def campos_do_item(desc: dict) -> list[tuple[str, str]]:
 def resumo_do_item(desc: dict) -> list[tuple[str, str]]:
     """Os números da checagem, no extrato."""
     m = desc["metricas"]
-    novas = novas_na_ultima_consulta(desc)
+    novas = novas_por_ver(desc)
     ultima = (f"{m['ultima_data']:%d/%m/%Y} · {m['ultima_descricao'] or 'sem descrição'}" if m["ultima_data"]
               else "nenhuma registrada")
     resumo = [("Movimentações registradas", str(m["total"])), ("Nos últimos 30 dias", str(m["ultimos_30"])),
@@ -4491,7 +4721,7 @@ def _voltar_do_item() -> None:
 def _linha_do_item(posicao: int, desc: dict) -> None:
     """Um card da lista de itens monitorados. O card inteiro abre o item: um botão invisível o cobre (CSS)."""
     m = desc["metricas"]
-    novas = novas_na_ultima_consulta(desc)
+    novas = novas_por_ver(desc)
     responsavel = desc["responsavel"]
     resp = (f'<span class="item-resp" style="{_cor_responsavel(responsavel)}">Responsável: {html.escape(responsavel)}</span>'
             if responsavel != "não informado" else '<span class="item-resp">Sem responsável</span>')
@@ -4618,7 +4848,7 @@ def cabecalho_editavel(desc: dict) -> None:
 
 def _metricas_do_item(desc: dict) -> None:
     m = desc["metricas"]
-    novas = novas_na_ultima_consulta(desc)
+    novas = novas_por_ver(desc)
     consulta = desc["ultima_consulta"]
     if consulta and novas is not None:
         dica_consulta = f"às {consulta:%H:%M} · " + (f"{novas} nova{'s' if novas > 1 else ''}" if novas else "nada novo")
@@ -4996,12 +5226,17 @@ def _movimentacoes_do_item(desc: dict) -> None:
         if st.button("Abrir tabela", key="pc_atualizar", icon=":material/table_rows:",
                      help="A tabela das movimentações recentes, com a consulta para atualizar"):
             abrir_movimentacoes_item(desc["kind"], desc["item"])
+        elif st.session_state.pop(_TABELA_A_ABRIR, None) == desc["ref"]:
+            # Veio de um aviso: a tabela abre na primeira fonte que trouxe novidade, se alguma trouxe.
+            com_novas = next((fonte for fonte, linhas in desc["fontes"].items()
+                              if novidades.por_ver(desc["item"], fonte, linhas)), None)
+            abrir_movimentacoes_item(desc["kind"], desc["item"], com_novas)
     if m["ultima_data"]:
         resumo = (f"{m['total']} registrada{'s' if m['total'] != 1 else ''} · última em {m['ultima_data']:%d/%m/%Y}: "
                   f"{_curto(m['ultima_descricao'], 110)} · {_consultado(desc['ultima_consulta'])}")
     else:
         resumo = f"Nenhuma movimentação registrada ainda · {_consultado(desc['ultima_consulta'])}"
-    novas = novas_na_ultima_consulta(desc)
+    novas = novas_por_ver(desc)
     selo = f'<span class="item-novas">{novas} nova{"s" if novas > 1 else ""}</span>' if novas else ""
     st.markdown(f'<div class="item-mov-resumo">{html.escape(resumo)}{selo}</div>', unsafe_allow_html=True)
 
@@ -5468,14 +5703,15 @@ with st.sidebar:
     st.caption("Conectores ativos: " + (", ".join(p for p in PLATAFORMAS if conector_ativo(p)) or "nenhum"))
     st.caption(f"Conectado como {html.escape(_usuario_logado['email'])}")
 
-    if conector_ativo("SEI"):
-        _receber_capturas_sei()
-
 if "process_number" not in st.session_state:
     st.session_state.process_number = st.session_state.processes[0]["number"] if st.session_state.processes else ""
 process_number = st.session_state.process_number
 
+if _conectores_ativos():
+    _receber_capturas()  # fora da barra lateral: os avisos ficam no alto à direita da página
 render_alerts_panel()
+if _refs_do_lote := st.session_state.pop(_LOTE_A_ABRIR, None):
+    show_atualizacoes_do_lote_dialog(_refs_do_lote)
 
 if module is None:
     usuario_nome = st.session_state.firm_profile.get("usuario", "").strip()
@@ -5531,10 +5767,6 @@ elif module == "Painel Geral":
         '</div></div>',
         unsafe_allow_html=True,
     )
-
-    st.markdown('<div class="eyebrow">TODOS OS ITENS MONITORADOS</div>', unsafe_allow_html=True)
-    st.caption("Clique no número de um processo" + (", ou no CNPJ," if conector_ativo("DJe") else "")
-               + " para abrir a página dele.")
 
     _painel_tabs = st.tabs(["Processos", "CNPJ"] if conector_ativo("DJe") else ["Processos"])
     painel_tab_processos = _painel_tabs[0]
@@ -5624,13 +5856,14 @@ elif module == "Painel Geral":
                 painel_proc_styler = estilizar_responsavel(pd.DataFrame(painel_proc_rows)).apply(
                     estilo_ultima_consulta(painel_proc_momentos), axis=None
                 ).map(lambda _: ESTILO_ABRIR_ITEM, subset=["Número do processo"])
+                painel_proc_chave = chave_da_tabela("painel_proc_table", filtered_proc_refs)
                 selection = st.dataframe(
                     painel_proc_styler,
                     use_container_width=True,
                     hide_index=True,
-                    on_select=abrir_do_painel("painel_proc_table", "Número do processo", filtered_proc_refs),
-                    selection_mode=["single-row", "single-cell"],
-                    key="painel_proc_table",
+                    on_select=abrir_do_painel(painel_proc_chave, "Número do processo", filtered_proc_refs),
+                    selection_mode=["multi-row", "single-cell"],
+                    key=painel_proc_chave,
                     column_config={
                         **colunas_uniformes(painel_proc_rows),
                         "Número do processo": st.column_config.TextColumn(
@@ -5639,15 +5872,20 @@ elif module == "Painel Geral":
                     },
                 )
                 selected_rows = linhas_escolhidas(selection)
+            with painel_proc_toolbar:
+                if filtered_proc_refs:
+                    _botao_selecionar_todos("toolbar_todos_painel_proc", painel_proc_chave,
+                                            len(filtered_proc_refs), len(selected_rows))
+                _botao_excluir_do_painel("toolbar_delete_painel_proc", [filtered_proc_refs[i] for i in selected_rows])
             legenda_de_filtros("painel_proc_filters", painel_proc_campos, len(filtered_proc_refs), len(painel_proc_refs))
 
             with painel_proc_hist_col:
                 st.markdown(f'<div class="eyebrow">{ATUALIZAR_MOVIMENTACOES}</div>', unsafe_allow_html=True)
                 if st.button(
-                    rotulo_atualizar(bool(selected_rows)),
+                    rotulo_atualizar(len(selected_rows)),
                     key="painel_proc_ver_historico",
                     type="primary",
-                    disabled=not selected_rows,
+                    disabled=len(selected_rows) != 1,
                     use_container_width=True,
                 ):
                     kind, item = filtered_proc_refs[selected_rows[0]]
@@ -5719,30 +5957,37 @@ elif module == "Painel Geral":
                     painel_cnpj_styler = estilizar_responsavel(pd.DataFrame(painel_cnpj_rows)).apply(
                         estilo_ultima_consulta(painel_cnpj_momentos), axis=None
                     ).map(lambda _: ESTILO_ABRIR_ITEM, subset=["CNPJ"])
+                    painel_cnpj_refs = [("CNPJ", item) for item in filtered_cnpj_items]
+                    painel_cnpj_chave = chave_da_tabela("painel_cnpj_table", painel_cnpj_refs)
                     cnpj_selection = st.dataframe(
                         painel_cnpj_styler,
                         use_container_width=True,
                         hide_index=True,
-                        on_select=abrir_do_painel("painel_cnpj_table", "CNPJ",
-                                                  [("CNPJ", item) for item in filtered_cnpj_items]),
-                        selection_mode=["single-row", "single-cell"],
-                        key="painel_cnpj_table",
+                        on_select=abrir_do_painel(painel_cnpj_chave, "CNPJ", painel_cnpj_refs),
+                        selection_mode=["multi-row", "single-cell"],
+                        key=painel_cnpj_chave,
                         column_config={
                             **colunas_uniformes(painel_cnpj_rows),
                             "CNPJ": st.column_config.TextColumn("CNPJ", help="Clique no CNPJ para abrir a página dele"),
                         },
                     )
                     cnpj_selected_rows = linhas_escolhidas(cnpj_selection)
+                with painel_cnpj_toolbar:
+                    if filtered_cnpj_items:
+                        _botao_selecionar_todos("toolbar_todos_painel_cnpj", painel_cnpj_chave,
+                                                len(filtered_cnpj_items), len(cnpj_selected_rows))
+                    _botao_excluir_do_painel("toolbar_delete_painel_cnpj",
+                                             [("CNPJ", filtered_cnpj_items[i]) for i in cnpj_selected_rows])
                 legenda_de_filtros("painel_cnpj_filters", painel_cnpj_campos, len(filtered_cnpj_items),
                                    len(st.session_state.monitored_cnpjs))
 
                 with painel_cnpj_hist_col:
                     st.markdown(f'<div class="eyebrow">{ATUALIZAR_MOVIMENTACOES}</div>', unsafe_allow_html=True)
                     if st.button(
-                        rotulo_atualizar(bool(cnpj_selected_rows)),
+                        rotulo_atualizar(len(cnpj_selected_rows)),
                         key="painel_cnpj_ver_historico",
                         type="primary",
-                        disabled=not cnpj_selected_rows,
+                        disabled=len(cnpj_selected_rows) != 1,
                         use_container_width=True,
                     ):
                         abrir_movimentacoes_item("CNPJ", filtered_cnpj_items[cnpj_selected_rows[0]])
@@ -5884,4 +6129,4 @@ elif module == "Configurações":
 
 
 # Ao fim de cada execução completa, grava no banco o que mudou.
-_salvar_estado()
+_salvar_estado(trazer=not st.session_state["_dialogo_aberto"])
