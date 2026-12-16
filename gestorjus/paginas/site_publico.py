@@ -320,8 +320,8 @@ RODAPE = {
 # Páginas legais (?pagina=termos | privacidade): o texto mora em conteudo/legal/<slug>.md. Estes endereços
 # vão na tela de consentimento do Google (Branding), então não mude os slugs sem atualizar lá.
 PAGINAS_LEGAIS = {
-    "termos": {"titulo": "Termos de Uso", "atualizado": datetime.date(2026, 12, 10)},
-    "privacidade": {"titulo": "Política de Privacidade", "atualizado": datetime.date(2026, 12, 10)},
+    "termos": {"titulo": "Termos de Uso", "atualizado": datetime.date(2026, 12, 16)},
+    "privacidade": {"titulo": "Política de Privacidade", "atualizado": datetime.date(2026, 12, 16)},
 }
 
 # --------------------------------------------------------------------------- aparência

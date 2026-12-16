@@ -1,4 +1,4 @@
-O gestorjus usa seus dados só para prestar o serviço de acompanhamento processual. Não vendemos dados, não exibimos anúncios e acessamos o Gmail apenas para enviar os e-mails que você pede.
+O gestorjus usa seus dados só para prestar o serviço de acompanhamento processual. Não vendemos dados, não exibimos anúncios e só acessamos o Gmail se você autorizar, para as funções descritas na seção 4.
 
 ## 1. Quem somos
 
@@ -11,17 +11,28 @@ O gestorjus é uma plataforma de gestão e acompanhamento processual para escrit
 
 | Categoria | Exemplos | Origem |
 | --- | --- | --- |
-| Conta | Nome, e-mail, identificador da conta | Você, ou o login com Google |
-| Escritório | Nome, CNPJ, áreas de atuação, logotipo, membros da equipe | Você |
-| Processos | Números de processos, links de acesso, prazos, e-mails de destinatários | Você e fontes públicas (CNJ/DataJud, DJEN, TCU) |
-| Credenciais de sistemas | Logins e senhas de sistemas que você decide guardar (ex.: SEI) | Você |
+| Conta | Nome, e-mail, identificador da conta, cargo e número da OAB (opcionais) | Você, ou o login com Google |
+| Escritório | Nome, CNPJ, endereço, telefone, áreas de atuação, porte, logotipo, membros da equipe e e-mails convidados | Você |
+| Processos e CNPJs | Números, interessados, clientes, partes contrárias, responsáveis, valor da causa, observações e movimentações | Você e fontes públicas (CNJ/DataJud, DJEN, TCU) |
+| Links e e-mails | Links de acesso, validade, e-mails de destinatários e modelos de e-mail | Você |
+| Documentos | Arquivos PDF que você anexa a um processo ou CNPJ e o texto lido deles | Você |
 | Gmail | Token de autorização e e-mail da conta conectada | Google, após sua autorização |
 | Andamentos do SEI | Número, órgão, link de acesso e Lista de Andamentos dos processos que você envia e, no cadastro rápido, os dados do processo que você confere no formulário (tipo, interessado, forma e link de acesso, cliente, parte contrária e responsável) | Você, pela extensão do Chrome |
 | Uso técnico | Registros de erro e de acesso necessários ao funcionamento | Gerados automaticamente |
 
-**Extensão do Chrome (Captura do SEI).** A extensão só lê a aba em que você clica no ícone dela, e só a Lista de Andamentos e o cabeçalho do processo. Ela envia os andamentos e o link do processo ao gestorjus apenas quando você clica em **Enviar ao gestorjus** ou, se o processo ainda não estiver no seu painel, em **Cadastrar e enviar andamentos** (aí vão também os dados do formulário de cadastro, que você confere antes), e somente para o escritório ao qual você a conectou com um código gerado no app. Quando está conectada, ao abrir num processo ela consulta o gestorjus só com o número do processo, para saber se ele já está cadastrado no seu painel; a resposta traz a lista de órgãos que o escritório cadastrou, para sugerir o órgão no formulário. A conexão fica guardada só no seu navegador; desconectar no app (Configurações › Extensão do SEI) a invalida. A extensão não lê outras páginas, não guarda o seu histórico de navegação e não pede senha. Os andamentos enviados ficam numa caixa de entrada do escritório até o app importá-los, e são apagados 30 dias depois de importados.
+**Links de acesso.** Um link de acesso externo do SEI pode abrir o processo sem senha. Ele fica visível para toda a equipe do escritório. O gestorjus não pede nem guarda as senhas dos sistemas dos órgãos.
 
-Não coletamos dados sensíveis (art. 5º, II, da LGPD) de forma intencional. Não insira esse tipo de dado em campos livres.
+**Extensão do Chrome (Captura do SEI).** O uso da extensão é opcional.
+
+- **O que ela lê:** só a aba em que você clica no ícone dela. Dessa aba, lê a Lista de Andamentos, o cabeçalho e o endereço da página do processo.
+- **O que ela consulta:** conectada, ao abrir num processo ela manda ao gestorjus o número dele, para saber se já está no painel. A resposta traz a lista de órgãos cadastrados pelo escritório, para sugerir o órgão no formulário.
+- **O que ela envia:** os andamentos e o link do processo, só quando você clica em **Enviar ao gestorjus**. Se o processo ainda não estiver no painel, o botão é **Cadastrar e enviar andamentos**, e vão também os dados do formulário, que você confere antes.
+- **Para onde vai:** só para o escritório ao qual você a conectou, com um código gerado no app. Os envios ficam numa caixa de entrada do escritório até o app importá-los, e são apagados na primeira importação feita depois de 30 dias. O que foi importado continua no processo.
+- **O que fica no seu navegador:** só a conexão com o escritório. Desconectar na extensão ou no app (Configurações › Extensão do SEI) a invalida.
+
+A extensão não guarda o seu histórico de navegação, não lê outras páginas e não pede senha. O uso das informações que ela recebe segue a [Política de Dados do Usuário da Chrome Web Store](https://developer.chrome.com/docs/webstore/program-policies/limited-use), incluindo os requisitos de Uso Limitado: servem só para as funções descritas aqui, não são vendidas nem usadas para publicidade ou análise de crédito, e não são lidas por pessoas, exceto com seu consentimento, por segurança ou por exigência legal.
+
+Não coletamos dados sensíveis (art. 5º, II, da LGPD) de forma intencional. Não insira esse tipo de dado em campos livres e avalie, antes de anexar um documento, se ele precisa estar no gestorjus.
 
 ## 3. Como usamos os dados
 
@@ -29,6 +40,8 @@ Usamos os dados só para:
 
 - criar e manter sua conta e a do escritório;
 - consultar e organizar movimentações e prazos dos processos cadastrados;
+- guardar os documentos que você anexa e gerar extratos e planilhas, quando você pedir;
+- mostrar à equipe quais movimentações ainda não foram vistas por ninguém do escritório;
 - avisar sobre links e prazos a vencer;
 - enviar, quando você pedir, os e-mails preparados pelo app;
 - manter a segurança e corrigir falhas.
@@ -50,7 +63,7 @@ O uso de informações recebidas das APIs do Google segue a [Política de Dados 
 - não são usados para publicidade nem para treinar modelos de inteligência artificial;
 - não são lidos por pessoas, exceto com seu consentimento, por segurança ou por exigência legal.
 
-Você pode desconectar a conta a qualquer momento em **Autenticações → Desconectar conta Google**, ou em [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Ao desconectar, o token é revogado e apagado.
+Você pode desconectar a conta a qualquer momento em **Links e E-mails › E-mails padrão › Desconectar**, ou em [myaccount.google.com/permissions](https://myaccount.google.com/permissions). Ao desconectar no app, o token é apagado e pedimos ao Google que o revogue.
 
 ## 5. Compartilhamento e onde os dados ficam
 
@@ -60,18 +73,26 @@ Só compartilhamos dados com os fornecedores que fazem o serviço funcionar, den
 | --- | --- |
 | Supabase | Banco de dados e login |
 | Streamlit Community Cloud (Snowflake) | Hospedagem do app |
-| Google | Login com Google e envio pelo Gmail, quando você conecta |
-| Fontes públicas (CNJ/DataJud, DJEN, TCU) | Consulta de processos; recebem só o número consultado |
+| Google | Login com Google e Gmail, quando você conecta; fontes do site e do app (Google Fonts), que recebem o endereço IP do seu navegador |
+| Fontes públicas (CNJ/DataJud, DJEN, TCU) | Consulta de processos e publicações; recebem só o número do processo ou o CNPJ consultado |
 
 Alguns desses fornecedores podem guardar dados fora do Brasil. Nesses casos, a transferência segue o art. 33 da LGPD. Também podemos compartilhar dados por ordem judicial ou exigência legal.
 
 ## 6. Segurança e retenção
 
-- Senhas de sistemas e o token do Gmail ficam **criptografados** no banco, com uma chave guardada fora dele.
+- O token do Gmail e os documentos anexados (o PDF e o texto lido dele) ficam **criptografados** no banco, com uma chave guardada fora dele.
+- Da conexão da extensão, o banco guarda só um resumo criptográfico (hash), e não a chave que fica no seu navegador.
 - A comunicação com o app usa conexão segura (HTTPS).
-- Cada escritório só acessa os próprios dados.
+- Cada escritório só acessa os próprios dados. Dentro dele, toda a equipe vê os processos, links e documentos.
 
-Guardamos os dados enquanto a conta estiver ativa. Ao excluir a conta no app (Configurações › Conta), os dados são apagados na hora. Pedidos de exclusão feitos por e-mail são atendidos em até **15 dias**. Fica só o que a lei exigir manter. Nenhum sistema é totalmente imune a incidentes. Se houver um incidente relevante, avisaremos os afetados e a ANPD, como manda a LGPD.
+Guardamos os dados enquanto a conta estiver ativa. Ao excluir um processo ou CNPJ, os documentos anexados a ele também são apagados.
+
+Você pode excluir a conta no app, em **Configurações › Conta**, e a exclusão acontece na hora:
+
+- **Quem administra o escritório** apaga a própria conta e o escritório inteiro, com todos os dados, para toda a equipe.
+- **Os demais membros** apagam só a própria conta. Os dados do escritório continuam com a equipe.
+
+Pedidos de exclusão feitos por e-mail são atendidos em até **15 dias**. Fica só o que a lei exigir manter. Nenhum sistema é totalmente imune a incidentes. Se houver um incidente relevante, avisaremos os afetados e a ANPD, como manda a LGPD.
 
 ## 7. Seus direitos
 
