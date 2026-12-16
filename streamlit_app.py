@@ -1874,23 +1874,18 @@ def _linhas_de_links(alerts: list[dict], onde: str) -> None:
 
 
 def _abrir_atualizacao(desc: dict) -> None:
-    """Do aviso direto para a tabela de movimentações do item, aberta sobre a página dele."""
-    st.session_state.active_module = PROCESSOS_CNPJ
-    st.session_state.pc_secao = PC_SECOES[0]
-    _abrir_item(desc["ref"])
+    """Do aviso direto para a tabela de movimentações do item, aberta sobre o Painel Geral."""
+    st.session_state.active_module = "Painel Geral"
     st.session_state[_TABELA_A_ABRIR] = desc["ref"]
 
 
 def _abrir_aviso_de_link(credencial: dict) -> None:
-    """Do link vencido para o processo dele; sem processo no painel, para a tabela de links de acesso."""
+    """Do link vencido para a tabela do processo dele; sem processo no painel, para a tabela de links de acesso."""
     numero = credencial.get("processo")
-    for kind, itens in _grupos_monitorados() if numero else ():
-        for item in itens:
-            if kind == "SEI" and item["number"] == numero:
-                st.session_state.active_module = PROCESSOS_CNPJ
-                st.session_state.pc_secao = PC_SECOES[0]
-                _abrir_item(ref_do_item(kind, item))
-                return
+    for desc in itens_monitorados() if numero else ():
+        if desc["kind"] == "SEI" and desc["item"]["number"] == numero:
+            _abrir_atualizacao(desc)
+            return
     st.session_state.pop("cred_filters", None)  # um filtro antigo poderia esconder o link
     ir_para(f"Links e E-mails › {LE_SECOES[0]}")
 
@@ -1923,7 +1918,7 @@ def show_atualizacoes_do_lote_dialog(refs: list[str]) -> None:
         _linhas_de_atualizacoes(atualizados, "lote")
 
 
-_TABELA_A_ABRIR = "_tabela_a_abrir"  # ref do item cuja tabela de movimentações abre junto com a página
+_TABELA_A_ABRIR = "_tabela_a_abrir"  # ref do item cuja tabela de movimentações abre sobre o Painel Geral
 _BALAO_ABERTO = "_balao_notificacoes_aberto"
 
 
@@ -2221,13 +2216,19 @@ def opcoes_de(itens: list, valor: Callable) -> list[str]:
     return sorted({v for v in map(valor, itens) if v})
 
 
-def filtro_multiplo(rotulo: str, opcoes, default=(), key: str | None = None) -> list:
-    """Campo das janelas de filtro: as opções ficam à vista e cada clique marca ou desmarca; dá para marcar várias."""
+def filtro_multiplo(rotulo: str, opcoes, default=(), key: str | None = None, em_lista: bool = False) -> list:
+    """Campo das janelas de filtro: as opções ficam à vista e cada clique marca ou desmarca; dá para marcar várias.
+    Com em_lista, ficam num menu em que se digita para achar, para os campos que podem ter muitas opções."""
     opcoes = list(opcoes)
     if not opcoes:
         st.caption(f"{rotulo}: nada para filtrar ainda.")
         return []
+    if em_lista:
+        return st.multiselect(rotulo, opcoes, default=list(default), key=key, placeholder="Digite ou escolha na lista")
     return st.pills(rotulo, opcoes, selection_mode="multi", default=list(default), key=key) or []
+
+
+CAMPOS_EM_LISTA = {"orgaos"}  # um escritório pode acompanhar dezenas de órgãos
 
 
 # Um campo de filtro: (chave no estado, rótulo, opções, várias). Com várias=False escolhe-se uma opção só,
@@ -2245,7 +2246,7 @@ def _janela_de_filtros(estado: str, campos: list[CampoDeFiltro]) -> None:
         atual = atuais.get(chave)
         if varias:
             escolhas[chave] = filtro_multiplo(rotulo, opcoes, default=[o for o in atual or [] if o in opcoes],
-                                              key=f"{estado}_{chave}")
+                                              key=f"{estado}_{chave}", em_lista=chave in CAMPOS_EM_LISTA)
         else:
             escolhas[chave] = st.pills(rotulo, opcoes, default=atual if atual in opcoes else None,
                                        key=f"{estado}_{chave}")
@@ -3125,14 +3126,12 @@ def show_edit_cnpj_dialog(index: int) -> None:
 
 
 @dialogo("Cadastrar processo administrativo")
-def show_add_sei_process_dialog(sei_org_name: str | None = None) -> None:
-    key_suffix = sei_org_name or "todos"
-
-    if sei_org_name is None:
-        sei_org_selected = st.selectbox("Órgão", st.session_state.sei_orgaos, key=f"sei_org_{key_suffix}")
-    else:
-        sei_org_selected = sei_org_name
-
+def show_add_sei_process_dialog() -> None:
+    key_suffix = "todos"
+    if not st.session_state.sei_orgaos:
+        status("Adicione primeiro o órgão do processo, no botão Adicionar órgão acima da tabela.", "warn")
+        return
+    sei_org_selected = st.selectbox("Órgão", st.session_state.sei_orgaos, key=f"sei_org_{key_suffix}")
     sei_forma_acesso = st.selectbox("Forma de acesso", SEI_FORMAS_ACESSO, key=f"sei_forma_{key_suffix}")
 
     link_escolha: dict = {}
@@ -5226,11 +5225,6 @@ def _movimentacoes_do_item(desc: dict) -> None:
         if st.button("Abrir tabela", key="pc_atualizar", icon=":material/table_rows:",
                      help="A tabela das movimentações recentes, com a consulta para atualizar"):
             abrir_movimentacoes_item(desc["kind"], desc["item"])
-        elif st.session_state.pop(_TABELA_A_ABRIR, None) == desc["ref"]:
-            # Veio de um aviso: a tabela abre na primeira fonte que trouxe novidade, se alguma trouxe.
-            com_novas = next((fonte for fonte, linhas in desc["fontes"].items()
-                              if novidades.por_ver(desc["item"], fonte, linhas)), None)
-            abrir_movimentacoes_item(desc["kind"], desc["item"], com_novas)
     if m["ultima_data"]:
         resumo = (f"{m['total']} registrada{'s' if m['total'] != 1 else ''} · última em {m['ultima_data']:%d/%m/%Y}: "
                   f"{_curto(m['ultima_descricao'], 110)} · {_consultado(desc['ultima_consulta'])}")
@@ -5418,136 +5412,67 @@ def render_cadastro() -> None:
                                "monitored_cnpjs", "CNPJ excluído.")
 
     elif cadastro_sistema == "SEI":
-        SEI_CAD_TODOS = "Todos os processos"
-        sei_cad_tab_labels = [SEI_CAD_TODOS] + st.session_state.sei_orgaos + ["+"]
-        sei_cad_org_tabs = st.tabs(sei_cad_tab_labels)
+        sei_toolbar_todos = st.container(key="sei_toolbar_todos")
+        sei_selected_rows_todos: list[int] = []
 
-        with sei_cad_org_tabs[0]:
-            sei_toolbar_todos = st.container(key="sei_toolbar_todos")
-            sei_selected_rows_todos: list[int] = []
+        sei_todos = st.session_state.sei_processes
+        sei_campos_todos = [
+            ("orgaos", "Órgão", opcoes_de(sei_todos, lambda p: p["org"]), True),
+            ("formas_acesso", "Forma de acesso", SEI_FORMAS_ACESSO, True),
+            ("responsaveis", "Responsável", opcoes_de(sei_todos, responsavel_de), True),
+        ]
+        filtered_processes_todos = monitorados.filtrar(sei_todos, st.session_state.get("sei_filters_todos"), {
+            "orgaos": lambda p: p["org"], "formas_acesso": lambda p: p.get("forma_acesso"),
+            "responsaveis": responsavel_de,
+        })
 
-            sei_todos = st.session_state.sei_processes
-            sei_campos_todos = [
-                ("orgaos", "Órgão", opcoes_de(sei_todos, lambda p: p["org"]), True),
-                ("formas_acesso", "Forma de acesso", SEI_FORMAS_ACESSO, True),
-                ("responsaveis", "Responsável", opcoes_de(sei_todos, responsavel_de), True),
+        if not filtered_processes_todos:
+            status("Nenhum processo encontrado.")
+        else:
+            sei_table_rows_todos = [
+                {
+                    "Número do processo": proc["number"],
+                    "Órgão": proc["org"],
+                    "Interessado": proc.get("interessado") or "não informado",
+                    "Responsável": proc.get("responsavel") or "não informado",
+                    "Forma de acesso": proc.get("forma_acesso") or "—",
+                    "Link de acesso": sei_consultar_link(proc),
+                    "Status do link": sei_link_status(proc)[0],
+                }
+                for proc in filtered_processes_todos
             ]
-            filtered_processes_todos = monitorados.filtrar(sei_todos, st.session_state.get("sei_filters_todos"), {
-                "orgaos": lambda p: p["org"], "formas_acesso": lambda p: p.get("forma_acesso"),
-                "responsaveis": responsavel_de,
-            })
+            sei_selection_todos = st.dataframe(
+                estilizar_responsavel(pd.DataFrame(sei_table_rows_todos)),
+                use_container_width=True,
+                hide_index=True,
+                on_select="rerun",
+                selection_mode="single-row",
+                key="sei_table_todos",
+                column_config={
+                    "Link de acesso": st.column_config.LinkColumn("Link de acesso", display_text="Abrir ↗", width="small"),
+                },
+            )
+            st.caption("Selecione uma linha para editar ou excluir.")
+            sei_selected_rows_todos = sei_selection_todos.get("selection", {}).get("rows", []) if sei_selection_todos else []
+        legenda_de_filtros("sei_filters_todos", sei_campos_todos, len(filtered_processes_todos), len(sei_todos))
 
-            if not filtered_processes_todos:
-                status("Nenhum processo encontrado.")
-            else:
-                sei_table_rows_todos = [
-                    {
-                        "Número do processo": proc["number"],
-                        "Órgão": proc["org"],
-                        "Interessado": proc.get("interessado") or "não informado",
-                        "Responsável": proc.get("responsavel") or "não informado",
-                        "Forma de acesso": proc.get("forma_acesso") or "—",
-                        "Link de acesso": sei_consultar_link(proc),
-                        "Status do link": sei_link_status(proc)[0],
-                    }
-                    for proc in filtered_processes_todos
-                ]
-                sei_selection_todos = st.dataframe(
-                    estilizar_responsavel(pd.DataFrame(sei_table_rows_todos)),
-                    use_container_width=True,
-                    hide_index=True,
-                    on_select="rerun",
-                    selection_mode="single-row",
-                    key="sei_table_todos",
-                    column_config={
-                        "Link de acesso": st.column_config.LinkColumn("Link de acesso", display_text="Abrir ↗", width="small"),
-                    },
-                )
-                st.caption("Selecione uma linha para editar ou excluir.")
-                sei_selected_rows_todos = sei_selection_todos.get("selection", {}).get("rows", []) if sei_selection_todos else []
-            legenda_de_filtros("sei_filters_todos", sei_campos_todos, len(filtered_processes_todos), len(sei_todos))
-
-            with sei_toolbar_todos:
-                botao_de_filtro("toolbar_filter_sei_todos_cad", show_filtrar_processos_dialog, "sei_filters_todos",
-                                sei_campos_todos)
-                if st.button(":material/add:", key="toolbar_add_sei_todos_cad", help="Cadastrar processo administrativo"):
-                    show_add_sei_process_dialog()
-                if st.button(
-                    ":material/edit:", key="toolbar_edit_sei_todos_cad", help="Editar processo",
-                    disabled=not sei_selected_rows_todos,
-                ):
-                    proc = filtered_processes_todos[sei_selected_rows_todos[0]]
-                    orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.sei_processes)}
-                    show_edit_sei_process_dialog(orig_index_by_id[id(proc)])
-                _sel = filtered_processes_todos[sei_selected_rows_todos[0]] if sei_selected_rows_todos else None
-                _botao_excluir("toolbar_delete_sei_todos_cad", _sel,
-                               f"{_sel['org']} · {_sel['number']}" if _sel else "", "sei_processes", "Processo excluído.")
-
-        for sei_org_tab, sei_org_name in zip(sei_cad_org_tabs[1:-1], st.session_state.sei_orgaos):
-            with sei_org_tab:
-                org_processes = [p for p in st.session_state.sei_processes if p["org"] == sei_org_name]
-                sei_estado = f"sei_filters_{sei_org_name}"
-
-                sei_toolbar = st.container(key=f"sei_toolbar_{sei_org_name}")
-                sei_selected_rows: list[int] = []
-
-                sei_campos = [
-                    ("formas_acesso", "Forma de acesso", SEI_FORMAS_ACESSO, True),
-                    ("responsaveis", "Responsável", opcoes_de(org_processes, responsavel_de), True),
-                ]
-                filtered_processes = monitorados.filtrar(org_processes, st.session_state.get(sei_estado), {
-                    "formas_acesso": lambda p: p.get("forma_acesso"), "responsaveis": responsavel_de})
-
-                if not filtered_processes:
-                    status(f"Nenhum processo encontrado para {sei_org_name}.")
-                else:
-                    sei_table_rows = [
-                        {
-                            "Número do processo": proc["number"],
-                            "Interessado": proc.get("interessado") or "não informado",
-                            "Responsável": proc.get("responsavel") or "não informado",
-                            "Forma de acesso": proc.get("forma_acesso") or "—",
-                            "Link de acesso": sei_consultar_link(proc),
-                            "Status do link": sei_link_status(proc)[0],
-                        }
-                        for proc in filtered_processes
-                    ]
-                    sei_selection = st.dataframe(
-                        estilizar_responsavel(pd.DataFrame(sei_table_rows)),
-                        use_container_width=True,
-                        hide_index=True,
-                        on_select="rerun",
-                        selection_mode="single-row",
-                        key=f"sei_table_{sei_org_name}",
-                        column_config={
-                            "Link de acesso": st.column_config.LinkColumn("Link de acesso", display_text="Abrir ↗", width="small"),
-                        },
-                    )
-                    st.caption("Selecione uma linha para editar ou excluir.")
-                    sei_selected_rows = sei_selection.get("selection", {}).get("rows", []) if sei_selection else []
-
-                legenda_de_filtros(sei_estado, sei_campos, len(filtered_processes), len(org_processes))
-                with sei_toolbar:
-                    botao_de_filtro(f"toolbar_filter_sei_{sei_org_name}", show_filtrar_processos_dialog, sei_estado,
-                                    sei_campos)
-                    if st.button(":material/add:", key=f"toolbar_add_sei_{sei_org_name}", help="Cadastrar processo administrativo"):
-                        show_add_sei_process_dialog(sei_org_name)
-                    if st.button(
-                        ":material/edit:", key=f"toolbar_edit_sei_{sei_org_name}", help="Editar processo",
-                        disabled=not sei_selected_rows,
-                    ):
-                        proc = filtered_processes[sei_selected_rows[0]]
-                        orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.sei_processes)}
-                        show_edit_sei_process_dialog(orig_index_by_id[id(proc)])
-                    _sel = filtered_processes[sei_selected_rows[0]] if sei_selected_rows else None
-                    _botao_excluir(f"toolbar_delete_sei_{sei_org_name}", _sel,
-                                   f"{_sel['org']} · {_sel['number']}" if _sel else "", "sei_processes",
-                                   "Processo excluído.")
-
-        with sei_cad_org_tabs[-1]:
-            st.markdown('<div class="eyebrow">Adicionar novo órgão</div>', unsafe_allow_html=True)
-            if st.button("Adicionar órgão", key="open_add_sei_orgao_dialog"):
+        with sei_toolbar_todos:
+            botao_de_filtro("toolbar_filter_sei_todos_cad", show_filtrar_processos_dialog, "sei_filters_todos",
+                            sei_campos_todos)
+            if st.button(":material/add:", key="toolbar_add_sei_todos_cad", help="Cadastrar processo administrativo"):
+                show_add_sei_process_dialog()
+            if st.button(":material/domain_add:", key="toolbar_add_sei_orgao", help="Adicionar órgão"):
                 show_add_sei_orgao_dialog()
+            if st.button(
+                ":material/edit:", key="toolbar_edit_sei_todos_cad", help="Editar processo",
+                disabled=not sei_selected_rows_todos,
+            ):
+                proc = filtered_processes_todos[sei_selected_rows_todos[0]]
+                orig_index_by_id = {id(p): i for i, p in enumerate(st.session_state.sei_processes)}
+                show_edit_sei_process_dialog(orig_index_by_id[id(proc)])
+            _sel = filtered_processes_todos[sei_selected_rows_todos[0]] if sei_selected_rows_todos else None
+            _botao_excluir("toolbar_delete_sei_todos_cad", _sel,
+                           f"{_sel['org']} · {_sel['number']}" if _sel else "", "sei_processes", "Processo excluído.")
 
     elif cadastro_sistema == "TCU":
         tcu_toolbar = st.container(key="tcu_toolbar")
@@ -5768,7 +5693,13 @@ elif module == "Painel Geral":
         unsafe_allow_html=True,
     )
 
-    _painel_tabs = st.tabs(["Processos", "CNPJ"] if conector_ativo("DJe") else ["Processos"])
+    _painel_abas = ["Processos", "CNPJ"] if conector_ativo("DJe") else ["Processos"]
+    item_do_aviso = achar_item(st.session_state.pop(_TABELA_A_ABRIR, None))
+    if item_do_aviso:
+        aba_do_aviso = "CNPJ" if item_do_aviso["kind"] == "CNPJ" else "Processos"
+        if aba_do_aviso in _painel_abas:
+            st.session_state["painel_aba"] = aba_do_aviso
+    _painel_tabs = st.tabs(_painel_abas, key="painel_aba", on_change="rerun")
     painel_tab_processos = _painel_tabs[0]
 
     with painel_tab_processos:
@@ -5991,6 +5922,12 @@ elif module == "Painel Geral":
                         use_container_width=True,
                     ):
                         abrir_movimentacoes_item("CNPJ", filtered_cnpj_items[cnpj_selected_rows[0]])
+
+    if item_do_aviso:
+        # Veio de um aviso: a tabela abre na primeira fonte que trouxe novidade, se alguma trouxe.
+        com_novas = next((fonte for fonte, linhas in item_do_aviso["fontes"].items()
+                          if novidades.por_ver(item_do_aviso["item"], fonte, linhas)), None)
+        abrir_movimentacoes_item(item_do_aviso["kind"], item_do_aviso["item"], com_novas)
 
 elif module == PROCESSOS_CNPJ:
     render_processos_e_cnpj()

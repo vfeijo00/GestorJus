@@ -23,7 +23,8 @@ FERRAMENTAS = (
     Ferramenta("Painel Geral", ":material/space_dashboard:", "Todos os processos numa tabela só.", "Painel Geral", (
         Recurso("Buscar", "Digite número, interessado, sistema ou órgão."),
         Recurso("Filtrar", "Clique no funil e marque órgão, sistema e responsável (dá para marcar mais de um de cada) "
-                "e a última atualização: hoje, ontem, 1 semana, 1 mês ou 1 ano."),
+                "e a última atualização: hoje, ontem, 1 semana, 1 mês ou 1 ano. No órgão, digite parte do nome para "
+                "achar na lista."),
         Recurso("Abrir um processo", "Clique no número do processo (ou no CNPJ): abre a página dele, em Processos e "
                 "CNPJ. O botão de voltar, no alto, traz de volta ao Painel Geral."),
         Recurso("Ver o histórico", "Selecione uma linha e clique em **Atualizar**. A janela é a mesma "
@@ -34,7 +35,7 @@ FERRAMENTAS = (
     )),
     Ferramenta("Processos e CNPJ", ":material/folder_open:", "O cadastro e a página de cada item monitorado.",
                "Processos e CNPJ", (
-        Recurso("Adicionar um órgão", "Em **Cadastro**, escolha SEI, abra a aba **+** e clique em **Adicionar órgão**.",
+        Recurso("Adicionar um órgão", "Em **Cadastro**, escolha SEI e clique em **Adicionar órgão**, acima da tabela.",
                 "SEI"),
         Recurso("Adicionar um processo", "Em **Cadastro**, escolha o sistema e clique em **+** acima da tabela."),
         Recurso("Monitorar um CNPJ", "Em **Cadastro**, escolha DJe, abra a aba CNPJ e clique em **+**.", "DJe"),
@@ -99,8 +100,8 @@ FERRAMENTAS = (
                 "vencer."),
         Recurso("Últimas atualizações", "No alto do balão ficam os processos e CNPJs consultados por último, com quantas "
                 "movimentações novas ninguém do escritório viu ainda. Embaixo, os links vencidos e a vencer."),
-        Recurso("Abrir um aviso", "Uma atualização abre direto a tabela de movimentações do processo ou CNPJ. Um link "
-                "vencendo abre a página do processo ou, sem processo vinculado, **Links e E-mails**."),
+        Recurso("Abrir um aviso", "A tabela de movimentações do processo ou CNPJ abre sobre o **Painel Geral**. Um link "
+                "vencendo sem processo vinculado abre **Links e E-mails**."),
         Recurso("Andamentos que acabaram de chegar", "Quando a extensão do SEI manda andamentos, um aviso aparece no alto à "
                 "direita por alguns segundos. Clique nele para abrir a tabela do processo.", "SEI"),
         Recurso("Ver todas", "No pé do balão, **Ver todas** abre a lista com todas as atualizações e todos os links."),
