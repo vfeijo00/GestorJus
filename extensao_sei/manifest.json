@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "gestorjus · Captura do SEI",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Envia ao gestorjus os andamentos de um processo aberto no SEI e cadastra o processo, se ele ainda não estiver no painel.",
   "icons": {
     "16": "icones/icone-16.png",
