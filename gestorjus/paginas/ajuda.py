@@ -29,8 +29,11 @@ FERRAMENTAS = (
                 "achar na lista."),
         Recurso("Abrir um processo", "Clique no número do processo (ou no CNPJ): abre a página dele, em Processos e "
                 "CNPJ. O botão de voltar, no alto, traz de volta ao Painel Geral."),
-        Recurso("Ver o histórico", "Selecione uma linha e clique em **Atualizar**. A janela é a mesma "
-                "da página do item, em Processos e CNPJ."),
+        Recurso("Atualizar", "Selecione uma linha e clique em **Atualizar**: o processo abre direto no sistema de origem, em "
+                "outra aba. Os do DJe são consultados na hora, sem sair do painel. No DJe e no TCU dá para marcar vários e "
+                "atualizar todos de uma vez; no SEI é um por vez."),
+        Recurso("Ver as movimentações", "Selecione uma linha e clique em **Ver**. Na janela, além da tabela, dá para colar os "
+                "andamentos do SEI ou cadastrar um andamento."),
         Recurso("Consultar todos de uma vez", "Clique nas setas circulares acima da tabela.", "DJe"),
         Recurso("Excluir", "Marque uma ou mais linhas (ou todas, no botão ao lado da lixeira) e clique na lixeira "
                 "acima da tabela. Uma janela mostra o que vai sair e pede a confirmação. Não dá para desfazer."),
@@ -73,12 +76,12 @@ FERRAMENTAS = (
                 "processo entra no painel em até 10 segundos, já com os andamentos.", "SEI"),
         Recurso("Trazer os andamentos sem a extensão",
                 "Copie a Lista de Andamentos do SEI e, na janela das movimentações (**Abrir tabela**), cole em **Colar "
-                "andamentos do SEI** e clique em **Importar**.", "SEI"),
+                "andamentos** e clique em **Importar**. Para registrar um só, use **Cadastrar andamento**.", "SEI"),
         Recurso("Acompanhar processos do TCU",
                 "Na janela das movimentações (**Abrir tabela**), sincronize os e-mails de push ou cole o histórico do "
                 "Conecta TCU.", "TCU"),
         Recurso("Ver o que é novo", "Depois de cada consulta, a frase acima da tabela diz se veio movimentação nova. "
-                "As novas ficam destacadas e marcadas com **Nova**; na lista, o item ganha o selo de novas "
+                "As novas ficam em verde, com o status **Nova**, e passam a **Visto** depois de abertas; na lista, o item ganha o selo de novas "
                 "até alguém do escritório abrir a tabela."),
         Recurso("Informar as movimentações", "Acima da caixa de Fontes, clique no ícone de envelope, escolha um e-mail da "
                 "lista, revise e envie."),

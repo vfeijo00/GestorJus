@@ -44,7 +44,7 @@ def registrar_consulta(item: dict, fonte: str, linhas_antes: list[dict], quando:
 
 
 def marcar_vista(item: Optional[dict], fonte: Optional[str]) -> None:
-    """Alguém abriu a tabela: as linhas seguem destacadas nela até a próxima consulta, mas saem dos avisos."""
+    """Alguém abriu a tabela: as linhas saem dos avisos e, na próxima abertura, aparecem como vistas."""
     anterior = consulta(item, fonte)
     if anterior is not None:
         anterior["vista"] = True
@@ -73,16 +73,17 @@ def marcar(item: Optional[dict], fonte: Optional[str], linhas: list[dict]) -> Op
     return [chave_linha(linha) not in vistas for linha in linhas]
 
 
-def resumo(item: Optional[dict], fonte: Optional[str], novas: int) -> Optional[str]:
-    """A frase acima da tabela: quando foi a última consulta e se ela trouxe algo novo."""
+def resumo(item: Optional[dict], fonte: Optional[str], novas: int, vistas: bool = False) -> Optional[str]:
+    """A frase acima da tabela: quando foi a última consulta e se ela trouxe algo novo. `vistas`: se as que ela
+    trouxe já foram vistas, e então não estão destacadas."""
     anterior = consulta(item, fonte)
     if anterior is None:
         return None
     quando = anterior["em"].strftime("%d/%m/%Y às %H:%M")
     if not novas:
-        return f"A última consulta ({quando}) não trouxe movimentação nova."
-    plural = "movimentação nova" if novas == 1 else "movimentações novas"
-    if anterior.get("acumulada"):
-        return (f"{novas} {plural} desde a última vez que a tabela foi aberta, destacada{'s' if novas > 1 else ''} "
-                f"abaixo. Última consulta: {quando}.")
-    return f"A última consulta ({quando}) trouxe {novas} {plural}, destacada{'s' if novas > 1 else ''} na tabela."
+        return f"A última consulta foi em {quando}. Nenhuma movimentação nova."
+    if vistas:
+        return f"A última consulta foi em {quando}. Todas as movimentações já foram vistas."
+    frase = f"{novas} " + ("movimentação nova" if novas == 1 else "movimentações novas")
+    desde = " desde a última vez que a tabela foi aberta" if anterior.get("acumulada") else ""
+    return f"A última consulta foi em {quando}. {frase}{desde}."

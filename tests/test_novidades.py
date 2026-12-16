@@ -22,9 +22,7 @@ def test_marca_so_o_que_a_ultima_consulta_trouxe():
     item: dict = {}
     novidades.registrar_consulta(item, "SEI", ANTES, datetime(2026, 12, 7, 17, 20))
     assert novidades.marcar(item, "SEI", DEPOIS) == [True, False]
-    assert novidades.resumo(item, "SEI", 1) == (
-        "A última consulta (07/12/2026 às 17:20) trouxe 1 movimentação nova, destacada na tabela."
-    )
+    assert novidades.resumo(item, "SEI", 1) == "A última consulta foi em 07/12/2026 às 17:20. 1 movimentação nova."
     assert novidades.marcar(item, "Push", DEPOIS) is None  # cada fonte tem a sua foto
 
 
@@ -32,7 +30,7 @@ def test_consulta_sem_novidade_e_primeira_consulta():
     item: dict = {}
     novidades.registrar_consulta(item, "SEI", DEPOIS, datetime(2026, 12, 7, 9, 0))
     assert novidades.marcar(item, "SEI", DEPOIS) == [False, False]
-    assert novidades.resumo(item, "SEI", 0) == "A última consulta (07/12/2026 às 09:00) não trouxe movimentação nova."
+    assert novidades.resumo(item, "SEI", 0) == "A última consulta foi em 07/12/2026 às 09:00. Nenhuma movimentação nova."
     primeira: dict = {}
     novidades.registrar_consulta(primeira, "DJEN", [])
     assert novidades.marcar(primeira, "DJEN", DEPOIS) == [True, True]
@@ -52,11 +50,14 @@ def test_continua_nova_ate_alguem_abrir_a_tabela():
     novidades.registrar_consulta(item, "SEI", DEPOIS, datetime(2026, 12, 8))  # ninguém abriu entre uma e outra
     assert novidades.marcar(item, "SEI", mais) == [True, True, False]
     assert novidades.por_ver(item, "SEI", mais) == 2
-    assert novidades.resumo(item, "SEI", 2).startswith("2 movimentações novas desde a última vez que a tabela foi aberta")
+    assert novidades.resumo(item, "SEI", 2).endswith("2 movimentações novas desde a última vez que a tabela foi aberta.")
 
     novidades.marcar_vista(item, "SEI")
     assert novidades.por_ver(item, "SEI", mais) == 0
-    assert novidades.marcar(item, "SEI", mais) == [True, True, False]  # na tabela, segue destacada
+    assert novidades.marcar(item, "SEI", mais) == [True, True, False]  # o que a consulta trouxe
+
+    assert novidades.resumo(item, "SEI", 2, vistas=True) == (
+        "A última consulta foi em 08/12/2026 às 00:00. Todas as movimentações já foram vistas.")
 
     novidades.registrar_consulta(item, "SEI", mais, datetime(2026, 12, 9))
     assert novidades.marcar(item, "SEI", mais) == [False, False, False]

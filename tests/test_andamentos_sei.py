@@ -59,3 +59,12 @@ def test_le_o_texto_copiado_pela_extensao():
     assert andamentos[1]["descricao"] == "Processo remetido pela unidade FT / ENC"
     assert andamentos[3]["descricao"].endswith("em razão de Peticionamento Eletrônico realizado.")
     assert all(a["unidade"] == "FT / ENC" for a in andamentos)
+
+
+def test_inserir_um_andamento_a_mao():
+    processo = {"number": "1", "movements": [{"data": date(2026, 12, 1), "hora": "10:00", "unidade": "", "descricao": "A"}],
+                "last_query": None}
+    assert andamentos_sei.inserir(processo, date(2026, 12, 2), "  Despacho  assinado ", unidade=" GAB ")
+    assert processo["movements"][0] == {"data": date(2026, 12, 2), "hora": "", "unidade": "GAB", "descricao": "Despacho assinado"}
+    assert not andamentos_sei.inserir(processo, date(2026, 12, 2), "Despacho assinado", unidade="GAB")
+    assert processo["last_query"] is None  # não é uma consulta

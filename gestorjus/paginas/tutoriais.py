@@ -359,10 +359,10 @@ def _atualizar() -> _Cena:
     _tela_processo(c)
     c.passo("Ao lado de **Movimentações**, clique em **Abrir tabela**. Na janela ficam as recentes e a consulta "
             "para atualizar.", _X + 158, 217)
-    _janela_processo(c, "Atualizar movimentações")
-    c.por("janela", _botao(232, 72, 340, "Consultar no SEI", True),
-          _caixa(232, 106, 340, 26) + _texto(244, 123, "› Colar andamentos do SEI (sem a extensão)", "rt"), atraso=.2)
-    c.passo("Na janela, clique em **Consultar no SEI**. O SEI abre em outra aba.", 402, 84)
+    _janela_processo(c, "Movimentações")
+    c.por("janela", _botao(232, 72, 340, "Captura do SEI (Chrome)", True),
+          _texto(232, 123, "› Colar andamentos", "rt"), atraso=.2)
+    c.passo("Na janela, clique em **Captura do SEI (Chrome)**. O SEI abre em outra aba.", 402, 84)
     c.por("sei", '<rect class="f veu" width="640" height="384"/>' + _caixa(60, 44, 520, 250, "folha")
           + _caixa(60, 44, 520, 24, "creme") + _texto(74, 60, "sei.orgao.gov.br", "rt")
           + _caixa(552, 48, 16, 16, "oliva"),
@@ -382,7 +382,7 @@ def _atualizar() -> _Cena:
             _texto(x, 162 + 26 * i, t) for x, t in zip((244, 318, 372), (data, unidade, descricao))),
             atraso=.6 + .2 * i)
     c.passo("Em até 10 segundos os andamentos chegam sozinhos. Sem a extensão, copie a lista no SEI e cole em "
-            "**Colar andamentos do SEI**.", 402, 119)
+            "**Colar andamentos**.", 280, 119)
     return c
 
 
@@ -505,8 +505,9 @@ def _painel() -> _Cena:
            _linha(154, "00055-3/2025", "Sec. de Obras", "há 20 dias", visto=False))
     c.passo("Veja há quanto tempo cada processo não é consultado e clique em um deles.", 400, 168)
     c.por("tela", '<rect class="f marca-texto" x="176" y="154" width="440" height="24"/>',
-          _botao(_X, 196, 180, "Atualizar", True))
-    c.passo("Clique em **Atualizar** para abrir o histórico.", _X + 90, 208)
+          _botao(_X, 196, 120, "Atualizar", True), _botao(_X + 130, 196, 120, "Ver"))
+    c.passo("**Atualizar** abre o processo no sistema de origem. Clique em **Ver** para ver as movimentações aqui.",
+            _X + 190, 208)
     for i, (data, unidade, descricao) in enumerate(_ANDAMENTOS):
         c.por("tela", _linha(236 + 26 * i, data, unidade, descricao, visto=False), atraso=.2 * i)
     return c

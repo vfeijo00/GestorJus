@@ -7,7 +7,7 @@ O SEI não tem API pública. A pessoa abre o processo pelo link de acesso, copia
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any
 
 MAX_NO_AVISO = 5  # movimentações que entram no e-mail
@@ -57,6 +57,12 @@ def importar(processo: dict[str, Any], texto: str) -> tuple[int, int]:
     if lidos:
         processo["last_query"] = datetime.now()
     return len(lidos), novos
+
+
+def inserir(processo: dict[str, Any], data: date, descricao: str, *, hora: str = "", unidade: str = "") -> bool:
+    """Guarda um andamento escrito à mão. Devolve se é novo. Não é uma consulta: last_query não muda."""
+    limpos = {"unidade": " ".join(unidade.split()), "descricao": " ".join(descricao.split())}
+    return bool(guardar(processo, [{"data": data, "hora": hora, **limpos}]))
 
 
 def campos_aviso(processo: dict[str, Any]) -> dict[str, str]:

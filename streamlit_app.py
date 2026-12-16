@@ -749,6 +749,20 @@ st.markdown(
     .hero h1, .welcome-screen h1 { font:200 clamp(36px,4.2vw,60px)/1.05 var(--gj-serifa); letter-spacing:-.015em;
         font-variation-settings:'opsz' 72; color:var(--ink); }
     .lede { font:300 17px/1.5 var(--gj-sans); color:var(--muted); }
+    /* Janela de movimentações do SEI: a dica da extensão sob o botão e, sem card, os menus de colar e cadastrar */
+    .dica-sei { text-align:center; font:300 13px/1.5 var(--gj-sans); color:var(--muted); margin-top:-.4rem; }
+    .dica-sei a { color:var(--teal); }
+    .st-key-andamentos_sem_extensao div[data-testid="stExpander"],
+    .st-key-andamentos_sem_extensao div[data-testid="stExpander"] details,
+    .st-key-andamentos_sem_extensao div[data-testid="stForm"] {
+        border:none !important; background:transparent !important; box-shadow:none !important; }
+    .st-key-andamentos_sem_extensao summary { padding:.2rem 0 !important; min-height:0 !important; width:fit-content;
+        background:transparent !important; }
+    .st-key-andamentos_sem_extensao summary p { font:400 13px/1.5 var(--gj-sans) !important; color:var(--muted); }
+    .st-key-andamentos_sem_extensao summary:hover p { color:var(--ink); }
+    .st-key-andamentos_sem_extensao div[data-testid="stExpanderDetails"] { padding:.3rem 0 .8rem !important; }
+    .st-key-andamentos_sem_extensao div[data-testid="stForm"] { padding:0 !important; }
+
     /* Painel Geral: as pendências do resumo, logo abaixo da situação do dia */
     .lede b { font-weight:500; color:var(--ink); }
     .hero.hero-resumo { margin-bottom:.4rem; }
@@ -782,7 +796,8 @@ st.markdown(
     /* Botões: retângulo, caixa alta pequena (como no site) */
     .stButton > button, .stFormSubmitButton > button, .stLinkButton > a, .stDownloadButton > button {
         border-radius:0 !important; box-shadow:none !important; }
-    .stButton > button p, .stFormSubmitButton > button p, .stLinkButton a p, .stDownloadButton > button p {
+    .stButton > button p, .st-key-painel_proc_ver button p, .st-key-painel_cnpj_ver button p,
+    .st-key-painel_cnpj_atualizar button p, .st-key-painel_proc_atualizar button p, .stFormSubmitButton > button p, .stLinkButton a p, .stDownloadButton > button p {
         font:400 12.5px/1.2 var(--gj-sans) !important; letter-spacing:.07em; text-transform:uppercase; }
     .stButton > button:hover, .stFormSubmitButton > button:hover, .stLinkButton > a:hover { transform:none !important; }
     .stButton > button[kind="tertiary"] p { font-size:14px !important; letter-spacing:0; text-transform:none; }
@@ -2357,29 +2372,94 @@ def format_date_br(value):
     return parsed.strftime("%d/%m/%Y") if parsed else value
 
 
-# O mesmo nome em todo lugar que abre a janela de movimentações (Painel Geral e página do item) e no título dela.
-ATUALIZAR_MOVIMENTACOES = "Atualizar movimentações"
+# Os sistemas que o app consulta sozinho: com eles, dá para atualizar vários itens de uma vez. O SEI fica de fora:
+# é a pessoa que abre cada processo no portal do órgão.
+ATUALIZAM_VARIOS = {"DJe", "CNPJ", "TCU"}
 
 
-def rotulo_atualizar(selecionados: int) -> str:
-    """O botão do painel diz o que falta enquanto não há um item (e só um) selecionado."""
-    if selecionados > 1:
-        return "Selecione só um item para atualizar"
-    return ":material/sync: Atualizar" if selecionados else "Selecione um item para atualizar"
+def _atualizar_itens(escolhidos: list[tuple[str, dict]]) -> list[str]:
+    """Consulta os itens de ATUALIZAM_VARIOS, sem abrir janela, e devolve os erros. No TCU, a leitura dos e-mails de
+    push vale para todos os processos de uma vez."""
+    erros: list[str] = []
+    buscas: dict[str, tuple[Callable, object, Callable, str]] = {}  # chave: (busca, o que buscar, guarda, nome)
+    for kind, item in escolhidos:
+        if kind == "CNPJ":
+            buscas[item["cnpj"]] = (_fetch_dje_cnpj_dados, item, _aplicar_dje_cnpj_dados, format_cnpj_br(item["cnpj"]))
+        elif kind == "DJe":
+            try:
+                numero = NumeroProcessoCNJ.parse(item["number"])
+            except ValueError:
+                erros.append(f"{item['number']}: número CNJ inválido.")
+                continue
+            buscas[item["number"]] = (_fetch_dje_processo_dados, numero, _aplicar_dje_processo_dados, item["number"])
+    if any(kind == "TCU" for kind, _ in escolhidos):
+        with st.spinner("Lendo os e-mails do TCU..."):
+            erros += sincronizar_tcu_push()[1]
+    if buscas:
+        progresso = st.progress(0.0, f"Consultando 0 de {len(buscas)}")
+        # Só a busca roda nas threads; guardar mexe em st.session_state e fica na principal.
+        with ThreadPoolExecutor(max_workers=DJE_BULK_CONSULTA_CONCORRENCIA) as executor:
+            futures = {executor.submit(buscar, alvo): chave for chave, (buscar, alvo, *_) in buscas.items()}
+            for feitos, future in enumerate(as_completed(futures), start=1):
+                *_, guardar, nome = buscas[futures[future]]
+                _, mensagens = guardar(futures[future], future.result())
+                if mensagens:
+                    erros.append(f"{nome}: {'; '.join(mensagens)}")
+                progresso.progress(feitos / len(buscas), f"Consultando {feitos} de {len(buscas)}")
+    return erros
+
+
+def _botoes_do_item(chave: str, escolhidos: list[tuple[str, dict]]) -> None:
+    """Os dois botões acima das tabelas do Painel Geral, para o que está selecionado. Ver abre a janela das
+    movimentações de um item. Atualizar, com um processo do SEI ou do TCU, vai direto para ele no sistema de origem, em
+    outra aba; com itens do DJe ou com vários itens de ATUALIZAM_VARIOS, consulta aqui mesmo."""
+    um_so, kinds = len(escolhidos) == 1, {kind for kind, _ in escolhidos}
+    kind, item = escolhidos[0] if um_so else (None, {})
+    so_um_por_vez = len(escolhidos) > 1 and not kinds <= ATUALIZAM_VARIOS
+    pelo_link = not escolhidos or so_um_por_vez or kind in ("SEI", "TCU")
+    aviso = "selecione um item" if not escolhidos else "o SEI é atualizado um por vez" if so_um_por_vez else ""
+    st.markdown(f'<div class="eyebrow">Movimentações{": " + aviso if aviso else ""}</div>', unsafe_allow_html=True)
+    atualizar_col, ver_col = st.columns(2)
+    with atualizar_col:
+        if pelo_link:
+            link = link_do_processo(kind, item) if kind else None
+            st.link_button(":material/open_in_new: Atualizar", link or "#", key=f"{chave}_atualizar_link", type="primary",
+                           use_container_width=True, disabled=not link,
+                           help="Link de acesso não cadastrado para este processo" if kind and not link
+                           else "Abre o processo no sistema de origem, em outra aba")
+        else:
+            sem_gmail = "TCU" in kinds and not gmail_pode_ler_caixa()
+            consultar = st.button(
+                ":material/sync: Atualizar" + ("" if um_so else f" ({len(escolhidos)})"), key=f"{chave}_atualizar",
+                type="primary", use_container_width=True, disabled=sem_gmail,
+                help=TCU_SEM_LEITURA_MSG if sem_gmail else "Consulta os itens selecionados agora, sem sair do painel")
+    if not pelo_link and consultar:
+        erros = _atualizar_itens(escolhidos)
+        feito = "Consulta feita." if um_so else f"{len(escolhidos)} itens consultados."
+        # Mostrado depois do st.rerun, que apagaria o aviso.
+        st.session_state["_aviso_perfil"] = ((" · ".join(erros), ":material/warning:") if erros
+                                             else (feito, ":material/check_circle:"))
+        st.rerun()
+    with ver_col:
+        if st.button(":material/table_rows: Ver", key=f"{chave}_ver", use_container_width=True, disabled=not um_so,
+                     help="As movimentações de um item, com a opção de colar ou cadastrar andamentos"):
+            abrir_movimentacoes_item(kind, item)
+
+
 # O botão que consulta a fonte de cada sistema, dentro da janela de movimentações.
 CONSULTAR_EM = {
-    "SEI": "Consultar no SEI",
+    "SEI": "Captura do SEI (Chrome)",
     "TCU": "Consultar no Conecta TCU",
     "DJe": "Consultar no DataJud e DJEN",
     "CNPJ": "Consultar no DJEN",
 }
 
 SEI_AJUDA = {
-    "atualizar": "**Consultar** abre o processo no SEI do órgão, pelo link de acesso cadastrado ou pelo portal de "
+    "atualizar": "**Captura do SEI (Chrome)** abre o processo no SEI do órgão, pelo link de acesso cadastrado ou pelo portal de "
                  "consulta pública. Lá, clique no ícone do gestorjus no Chrome e em **Enviar ao gestorjus**: os "
                  "andamentos chegam aqui sozinhos, em até 10 segundos (a extensão se instala e se conecta em "
                  "Configurações › Extensão do SEI). Sem a extensão, copie a Lista de Andamentos, volte, cole em "
-                 "**Colar andamentos do SEI** e clique em **Importar**. Cada órgão publica no próprio SEI, por isso "
+                 "**Colar andamentos** e clique em **Importar**. Cada órgão publica no próprio SEI, por isso "
                  "as movimentações são trazidas para cá assim.",
     "informar": "Escolha um e-mail padrão de movimentações: o texto já vem com as últimas movimentações do processo. "
                 "Confira para quem vai, ajuste a mensagem se quiser e envie.",
@@ -2395,11 +2475,21 @@ def ajuda_da_janela(texto: str) -> None:
 
 def tabela_movimentacoes(rows: list[dict], item: dict | None = None, fonte: str | None = None) -> None:
     """A tabela de movimentações, da mais recente para a mais antiga. Quando se sabe o que havia antes da
-    última consulta (veja novidades.py), diz se ela trouxe algo novo e destaca as linhas novas."""
+    última consulta (veja novidades.py), diz se ela trouxe algo novo e marca cada linha: "Nova", em verde, ou
+    "Visto", na cor normal. Abrir a tabela é ver: as novas passam a "Visto" na próxima vez que ela for aberta."""
     rows_sorted = sorted(rows, key=lambda r: r.get("Data") or date.min, reverse=True)
     marcas = novidades.marcar(item, fonte, rows_sorted)
-    novas = sum(marcas or [])
-    frase = novidades.resumo(item, fonte, novas)
+    trazidas, novas = sum(marcas or []), 0
+    if marcas is not None:
+        foto = novidades.consulta(item, fonte)
+        esta = (id(item), fonte, foto["em"])
+        nesta_janela = st.session_state.setdefault(_NOVAS_NESTA_JANELA, set())
+        if not foto.get("vista"):
+            nesta_janela.add(esta)
+        if esta not in nesta_janela:
+            marcas = [False] * len(marcas)
+        novas = sum(marcas)
+    frase = novidades.resumo(item, fonte, trazidas, vistas=not novas)
     if frase and novas:
         status(frase, "ok")
     elif frase:
@@ -2408,27 +2498,31 @@ def tabela_movimentacoes(rows: list[dict], item: dict | None = None, fonte: str 
     if "Origem" in rows_sorted[0]:
         column_config["Origem"] = st.column_config.LinkColumn("Origem", display_text="Abrir ↗")
     tabela = pd.DataFrame(rows_sorted)
+    if marcas is not None:
+        tabela.insert(0, "Status", ["Nova" if marca else "Visto" for marca in marcas])
+        column_config["Status"] = st.column_config.TextColumn("Status", width="small")
     if novas:
-        tabela.insert(0, "Nova", ["Nova" if marca else "" for marca in marcas])
-        column_config["Nova"] = st.column_config.TextColumn("", width="small")
         tabela = tabela.style.apply(
             lambda linha: [f"background-color:{COR_NOVIDADE}" if marcas[linha.name] else "" for _ in linha], axis=1
         )
     st.dataframe(tabela, use_container_width=True, hide_index=True, column_config=column_config)
-    novidades.marcar_vista(item, fonte)  # continua destacada aqui até a próxima consulta, mas sai dos avisos
+    novidades.marcar_vista(item, fonte)  # sai dos avisos; aqui, segue "Nova" enquanto esta janela estiver aberta
 
 
+# As consultas cujas novas foram vistas pela primeira vez na janela aberta agora: trocar de fonte ou clicar em algo
+# redesenha a janela, e sem isto as novas virariam "Visto" na frente de quem está lendo.
+_NOVAS_NESTA_JANELA = "_novas_nesta_janela"
 COR_NOVIDADE = "#ECEEDF"  # destaque_claro do DESIGN.md
 
 
 def _render_movimentacoes_rows(rows: list[dict], item: dict | None = None, fonte: str | None = None) -> None:
     if not rows:
-        status(f"Nenhuma movimentação registrada ainda. Clique em {ATUALIZAR_MOVIMENTACOES} para consultar.", "warn")
+        status("Nenhuma movimentação registrada ainda.", "warn")
         return
     tabela_movimentacoes(rows, item, fonte)
 
 
-@dialogo(ATUALIZAR_MOVIMENTACOES, width="large", on_dismiss="rerun")
+@dialogo("Movimentações", width="large", on_dismiss="rerun")
 def show_movimentacoes_dialog(
     titulo: str,
     rows: list[dict] | None = None,
@@ -2511,10 +2605,12 @@ def show_movimentacoes_dialog(
         sources = refreshed.get("sources", sources)
         ultima_atualizacao = refreshed.get("ultima_atualizacao", ultima_atualizacao)
 
-    if ultima_atualizacao is not None:
-        st.caption(f"Última atualização: {ultima_atualizacao.strftime('%d/%m/%Y %H:%M')}")
-    else:
-        st.caption("Última atualização: nunca consultado")
+    def mostrar(linhas: list[dict], fonte: str | None) -> None:
+        # A frase da tabela (novidades.resumo) já diz quando foi a última consulta; sem ela, diz-se aqui.
+        if not linhas or novidades.consulta(novidades_item, fonte) is None:
+            st.caption(f"A última consulta foi em {ultima_atualizacao:%d/%m/%Y às %H:%M}." if ultima_atualizacao
+                       else "Nunca consultado.")
+        _render_movimentacoes_rows(linhas, novidades_item, fonte)
 
     if sources is not None:
         source_labels = list(sources.keys())
@@ -2529,15 +2625,15 @@ def show_movimentacoes_dialog(
                 source_widgets[chosen_source]()
                 if refresh is not None:
                     sources = refresh().get("sources", sources)
-            _render_movimentacoes_rows(sources.get(chosen_source, []), novidades_item, chosen_source)
+            mostrar(sources.get(chosen_source, []), chosen_source)
     else:
-        _render_movimentacoes_rows(rows or [], novidades_item, fonte_unica)
+        mostrar(rows or [], fonte_unica)
 
 
 def _colar_andamentos_sei(processo: dict, chave: str) -> None:
     """Cola os andamentos copiados do SEI (à mão ou pelo Copiar da extensão) e guarda os novos no processo."""
     st.caption("Abra o processo no SEI, copie as linhas da Lista de Andamentos (ou clique em **Copiar**, na "
-               "extensão) e cole aqui.")
+               "extensão) e cole aqui. Depois, clique em **Importar**: sem isso, nada é salvo.")
     texto = st.text_area("Andamentos", height=130, key=f"sei_colar_{chave}", label_visibility="collapsed",
                          placeholder="01/12/2026 10:30   UNIDADE   Processo recebido na unidade")
     if st.button("Importar", key=f"sei_importar_{chave}", type="primary"):
@@ -2556,14 +2652,33 @@ def _colar_andamentos_sei(processo: dict, chave: str) -> None:
 def _quadro_colar_andamentos_sei(processo: dict) -> None:
     # O caminho principal é a extensão, que manda os andamentos sozinha; colar fica como alternativa.
     loja = ler_config("EXTENSAO_SEI_URL")
-    instalar = (f'Ainda não tem a extensão? <a href="{html.escape(loja)}" target="_blank" rel="noopener noreferrer">'
-                "Instale pela Chrome Web Store</a> e conecte em <b>Configurações › Extensão do SEI</b>." if loja
-                else "Para instalar e conectar a extensão, vá em <b>Configurações › Extensão do SEI</b>.")
-    status("<b>Mais fácil:</b> abra o processo no SEI, clique no ícone do gestorjus no Chrome e em "
-           "<b>Enviar ao gestorjus</b>. Os andamentos chegam aqui sozinhos, em até "
-           f"{caixa_entrada.INTERVALO_SEGUNDOS} segundos. {instalar}", "ok")
-    with st.expander("Colar andamentos do SEI", expanded=False):
-        _colar_andamentos_sei(processo, f"janela_{processo['org']}_{processo['number']}")
+    extensao = (f'<a href="{html.escape(loja)}" target="_blank" rel="noopener noreferrer">extensão do gestorjus para o Chrome</a>'
+                if loja else "extensão do gestorjus para o Chrome (<b>Configurações › Extensão do SEI</b>)")
+    st.markdown(f'<div class="dica-sei">No SEI, use a {extensao} e clique em <b>Enviar ao gestorjus</b>.</div>',
+                unsafe_allow_html=True)
+    with st.container(key="andamentos_sem_extensao", gap=None):
+        with st.expander("Colar andamentos", expanded=False):
+            _colar_andamentos_sei(processo, f"janela_{processo['org']}_{processo['number']}")
+        with st.expander("Cadastrar andamento", expanded=False):
+            _inserir_andamento(processo, f"janela_{processo['org']}_{processo['number']}")
+
+
+def _inserir_andamento(processo: dict, chave: str) -> None:
+    """Um andamento só, escrito pela pessoa. Não conta como consulta: a data da última consulta não muda."""
+    with st.form(f"andamento_{chave}", clear_on_submit=True, border=False):
+        data_col, hora_col, unidade_col = st.columns([1, 1, 2])
+        data = data_col.date_input("Data", value="today", format="DD/MM/YYYY")
+        hora = hora_col.time_input("Hora (opcional)", value=None, step=60)
+        unidade = unidade_col.text_input("Unidade (opcional)")
+        descricao = st.text_input("Descrição", placeholder="Ex.: Processo recebido na unidade")
+        inserir = st.form_submit_button("Cadastrar", type="primary")
+    if inserir:
+        if not data or not descricao.strip():
+            st.warning("Informe a data e a descrição.")
+        elif andamentos_sei.inserir(processo, data, descricao, hora=f"{hora:%H:%M}" if hora else "", unidade=unidade):
+            st.success("Andamento cadastrado.")
+        else:
+            st.info("Esse andamento já estava registrado.")
 
 
 def abrir_movimentacoes_sei(processo: dict) -> None:
@@ -4373,7 +4488,8 @@ def _tcu_paste_import_widget(proc: dict) -> None:
                 st.warning("Nenhuma movimentação nova reconhecida nesse texto.")
 
 def abrir_movimentacoes_item(kind: str, item: dict, fonte: Optional[str] = None) -> None:
-    """Abre a janela "Atualizar movimentações" de um processo (DJe, SEI, TCU) ou CNPJ, na fonte pedida."""
+    """Abre a janela "Movimentações" de um processo (DJe, SEI, TCU) ou CNPJ, na fonte pedida."""
+    st.session_state.pop(_NOVAS_NESTA_JANELA, None)
     if kind == "DJe":
         show_movimentacoes_dialog(
             f"{item['label']} · {item['number']}",
@@ -5942,16 +6058,7 @@ elif module == "Painel Geral":
             legenda_de_filtros("painel_proc_filters", painel_proc_campos, len(filtered_proc_refs), len(painel_proc_refs))
 
             with painel_proc_hist_col:
-                st.markdown(f'<div class="eyebrow">{ATUALIZAR_MOVIMENTACOES}</div>', unsafe_allow_html=True)
-                if st.button(
-                    rotulo_atualizar(len(selected_rows)),
-                    key="painel_proc_ver_historico",
-                    type="primary",
-                    disabled=len(selected_rows) != 1,
-                    use_container_width=True,
-                ):
-                    kind, item = filtered_proc_refs[selected_rows[0]]
-                    abrir_movimentacoes_item(kind, item)
+                _botoes_do_item("painel_proc", [filtered_proc_refs[i] for i in selected_rows])
 
     if conector_ativo("DJe"):
         with _painel_tabs[1]:
@@ -6047,15 +6154,7 @@ elif module == "Painel Geral":
                                    len(st.session_state.monitored_cnpjs))
 
                 with painel_cnpj_hist_col:
-                    st.markdown(f'<div class="eyebrow">{ATUALIZAR_MOVIMENTACOES}</div>', unsafe_allow_html=True)
-                    if st.button(
-                        rotulo_atualizar(len(cnpj_selected_rows)),
-                        key="painel_cnpj_ver_historico",
-                        type="primary",
-                        disabled=len(cnpj_selected_rows) != 1,
-                        use_container_width=True,
-                    ):
-                        abrir_movimentacoes_item("CNPJ", filtered_cnpj_items[cnpj_selected_rows[0]])
+                    _botoes_do_item("painel_cnpj", [("CNPJ", filtered_cnpj_items[i]) for i in cnpj_selected_rows])
 
     if item_do_aviso:
         # Veio de um aviso: a tabela abre na primeira fonte que trouxe novidade, se alguma trouxe.
