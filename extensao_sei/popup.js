@@ -1,7 +1,8 @@
 /*
  * Ao abrir o popup: injeta ler_sei.js na aba ativa (permissão activeTab, só depois do clique) e lê o
  * processo. Se a extensão está conectada, pergunta ao gestorjus se o processo está cadastrado no painel e,
- * se não estiver, avisa e não oferece o envio: primeiro cadastrar no app, depois enviar. O caminho principal é Enviar ao gestorjus (conexao.js), que manda os andamentos direto para
+ * se não estiver, mostra o cadastro rápido: um formulário curto, já preenchido com o que a página diz
+ * (cadastro.js), e o botão Cadastrar e enviar andamentos. O caminho principal é Enviar ao gestorjus (conexao.js), que manda os andamentos direto para
  * o app; Copiar continua como alternativa, para colar no campo "Importar" do processo.
  */
 
@@ -12,6 +13,8 @@ let conexao = null; // a conexão salva neste navegador, ou null
 let dados = null; // o que foi lido da aba, ou null
 let avisoDaAba = ""; // por que não há dados
 let cadastrado = null; // o processo da aba está no painel do escritório? true, false ou null (não se sabe)
+let pendente = false; // já há um cadastro rápido deste processo esperando o app
+let orgaos = []; // os órgãos do SEI que o escritório cadastrou, para o campo Órgão
 let avisoConexao = ""; // por que a conexão salva caiu, ao abrir
 let falhaConexao = ""; // por que não deu para falar com o gestorjus ao abrir ("" quando deu)
 
@@ -66,6 +69,8 @@ async function conferirCadastro() {
   try {
     const resposta = await Promise.race([verificarProcesso(conexao, dados.processo), limite]);
     if (typeof resposta.cadastrado === "boolean") cadastrado = resposta.cadastrado;
+    pendente = resposta.pendente === true;
+    if (Array.isArray(resposta.orgaos)) orgaos = resposta.orgaos.filter((o) => typeof o === "string");
   } catch (e) {
     if (e.codigo === "conexao_invalida") {
       await desconectar();
@@ -85,17 +90,86 @@ function avisoFalhaConexao() {
   return caixa;
 }
 
-function avisoNaoCadastrado() {
-  const caixa = elemento("div", "alerta");
+function avisoPendente() {
+  const caixa = elemento("div", "ok");
   caixa.append(
-    elemento("strong", null, "Processo não cadastrado no seu painel"),
-    elemento(
-      "span",
-      null,
-      "Cadastre-o no gestorjus, na página do SEI (botão +), e depois envie os andamentos por aqui.",
-    ),
+    elemento("strong", null, "Cadastro já enviado"),
+    elemento("span", null, "O processo entra no painel assim que alguém estiver com o gestorjus aberto, em até 30 segundos."),
   );
   return caixa;
+}
+
+// --------------------------------------------------------------------------- cadastro rápido
+
+function campo(rotulo, valor, opcoes = {}) {
+  const caixa = elemento("label", "campo");
+  const entrada = elemento(opcoes.select ? "select" : "input");
+  if (opcoes.select) {
+    for (const opcao of opcoes.select) entrada.append(elemento("option", null, opcao));
+  } else {
+    entrada.type = "text";
+    entrada.maxLength = 300;
+    entrada.autocomplete = "off";
+    if (opcoes.lista) entrada.setAttribute("list", opcoes.lista);
+    if (opcoes.dica) entrada.placeholder = opcoes.dica;
+  }
+  entrada.value = valor || "";
+  caixa.append(elemento("span", null, rotulo), entrada);
+  return { caixa, entrada };
+}
+
+// O formulário do processo que não está no painel. Devolve os elementos e uma função que lê o que a pessoa
+// deixou em cada campo.
+function formularioCadastro() {
+  const sugestao = sugestaoDeCadastro(dados, orgaos);
+  const listaOrgaos = elemento("datalist");
+  listaOrgaos.id = "orgaos-do-escritorio";
+  for (const orgao of orgaos) {
+    const opcao = elemento("option");
+    opcao.value = orgao;
+    listaOrgaos.append(opcao);
+  }
+  const orgao = campo("Órgão", sugestao.orgao, { lista: listaOrgaos.id, dica: "Ex.: CADE" });
+  const tipo = campo("Tipo de processo", sugestao.tipo, { dica: "Opcional" });
+  const interessado = campo("Interessado", sugestao.interessado, { dica: "Opcional" });
+  const forma = campo("Forma de acesso", sugestao.forma_acesso, { select: ["Consulta pública", "Restrito"] });
+  const nota = elemento("p", "nota");
+  const atualizarNota = () => {
+    nota.textContent = sugestao.link
+      ? "O endereço desta página fica guardado como link de acesso."
+      : forma.entrada.value === "Restrito"
+        ? "Sem link de acesso: cadastre o link depois, no gestorjus, em Links e E-mails."
+        : "";
+  };
+  forma.entrada.addEventListener("change", atualizarNota);
+  atualizarNota();
+
+  const cliente = campo("Cliente", "", { dica: "Opcional" });
+  const parte = campo("Parte contrária", "", { dica: "Opcional" });
+  const responsavel = campo("Responsável", "", { dica: "Opcional" });
+  const mais = elemento("details", "mais");
+  mais.append(elemento("summary", null, "Cliente, parte contrária e responsável"), cliente.caixa, parte.caixa, responsavel.caixa);
+
+  const titulo = elemento("div", "novo");
+  titulo.append(
+    elemento("strong", null, "Processo novo no seu painel"),
+    elemento("span", null, "Confira os dados e cadastre daqui mesmo: os andamentos vão junto."),
+  );
+  const elementos = [titulo, listaOrgaos, orgao.caixa, tipo.caixa, interessado.caixa, forma.caixa, nota, mais];
+  const ler = () => ({
+    orgao: orgao.entrada.value.trim(),
+    tipo: tipo.entrada.value.trim(),
+    interessado: interessado.entrada.value.trim(),
+    forma_acesso: forma.entrada.value,
+    link: sugestao.link || "",
+    cliente: cliente.entrada.value.trim(),
+    parte_contraria: parte.entrada.value.trim(),
+    responsavel: responsavel.entrada.value.trim(),
+  });
+  const travar = () => {
+    for (const el of [orgao, tipo, interessado, forma, cliente, parte, responsavel]) el.entrada.disabled = true;
+  };
+  return { elementos, ler, travar, foco: orgao.entrada };
 }
 
 // --------------------------------------------------------------------------- rodapé
@@ -169,6 +243,7 @@ function mostrarProcesso() {
   const mensagem = elemento("p", "aviso");
 
   let principal;
+  let formulario = null; // o cadastro rápido, quando o processo não está no painel
   if (!conexao) {
     principal = botao("Conectar ao gestorjus", () => mostrarConectar(avisoConexao));
     mensagem.className = avisoConexao ? "aviso erro" : "aviso";
@@ -185,13 +260,47 @@ function mostrarProcesso() {
       await conferirCadastro();
       mostrar();
     });
-  } else if (cadastrado === false) {
-    // Sem envio: os andamentos só entram depois que o processo estiver no painel.
-    principal = botao("Já cadastrei · conferir de novo", async () => {
+  } else if (cadastrado === false && pendente) {
+    principal = botao("Conferir de novo", async () => {
       principal.disabled = true;
       principal.textContent = "Conferindo…";
       await conferirCadastro();
       mostrar();
+    });
+  } else if (cadastrado === false) {
+    formulario = formularioCadastro();
+    const rotulo = "Cadastrar e enviar andamentos";
+    principal = botao(rotulo, async () => {
+      const cadastro = formulario.ler();
+      if (!cadastro.orgao) {
+        mensagem.className = "aviso erro";
+        mensagem.textContent = "Informe o órgão.";
+        formulario.foco.focus();
+        return;
+      }
+      principal.disabled = true;
+      principal.textContent = "Cadastrando…";
+      try {
+        const resposta = await cadastrarProcesso(conexao, dados, cadastro);
+        formulario.travar();
+        principal.textContent = "Cadastrado";
+        mensagem.className = "ok";
+        mensagem.textContent =
+          resposta.cadastrado === true
+            ? "O processo já estava no painel: os andamentos entram nele em até 30 segundos."
+            : `Pronto. O processo entra no painel em até 30 segundos, com os ${dados.andamentos.length} andamentos. Se ninguém estiver com o gestorjus aberto, entra quando alguém abrir.`;
+      } catch (e) {
+        if (e.codigo === "conexao_invalida") {
+          await desconectar();
+          conexao = null;
+          mostrarConectar(e.message);
+          return;
+        }
+        mensagem.className = "aviso erro";
+        mensagem.textContent = e.message;
+        principal.textContent = rotulo;
+        principal.disabled = false;
+      }
     });
   } else {
     const rotulo = "Enviar ao gestorjus";
@@ -233,23 +342,24 @@ function mostrarProcesso() {
     mensagem.textContent = "Agora cole no processo, no gestorjus, em Colar andamentos do SEI.";
   }, "secundario");
 
-  // O aviso de não cadastrado fica no alto, antes do último andamento.
+  // Os avisos ficam no alto, antes do último andamento; o cadastro rápido, logo depois dele.
   const naoCadastrado = Boolean(conexao && dados.processo && !falhaConexao && cadastrado === false);
   const alerta = elemento("div");
   if (conexao && falhaConexao) alerta.append(avisoFalhaConexao());
-  else if (naoCadastrado) alerta.append(avisoNaoCadastrado());
+  else if (naoCadastrado && pendente) alerta.append(avisoPendente());
 
   conteudo.replaceChildren(
     elemento("p", "processo", dados.processo || "Processo do SEI"),
     elemento("p", "orgao", dados.orgao || ""),
     alerta,
     quadro,
+    ...(formulario ? formulario.elementos : []),
     principal,
     ...(naoCadastrado ? [] : [copiar]), // copiar também não serve: não há onde colar
     mensagem,
   );
   mostrarRodape();
-  principal.focus();
+  (formulario && !formulario.foco.value ? formulario.foco : principal).focus();
 }
 
 function mostrarSemProcesso() {

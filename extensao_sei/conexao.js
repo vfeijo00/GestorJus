@@ -6,8 +6,8 @@
  * o código (vale 60 segundos, uma vez) e cria a conexão guardando só o sha256 do token. O endereço do
  * Supabase e a chave pública vêm de config.js.
  *
- * Depois, a extensão chama verificar_processo, ao abrir (para avisar se o processo não está cadastrado no
- * painel), receber_andamentos, ao enviar, e desconectar, quando a pessoa desconecta por aqui. Todas no esquema "extensao" da Data API do Supabase
+ * Depois, a extensão chama verificar_processo, ao abrir (para saber se o processo está cadastrado no
+ * painel), receber_andamentos, ao enviar, cadastrar_processo, no cadastro rápido (migração 0010), e desconectar, quando a pessoa desconecta por aqui. Todas no esquema "extensao" da Data API do Supabase
  * (migrações 0007 e 0008); conferem o token antes de tudo. A conexão fica em chrome.storage.local, só
  * neste navegador.
  */
@@ -18,6 +18,7 @@ const ERROS = {
     "Código errado ou vencido. Ele vale por 60 segundos e uma vez só: gere outro no gestorjus, em Configurações › Extensão do SEI.",
   conexao_invalida:
     "Esta conexão não vale mais (foi desfeita no gestorjus). Gere um código novo em Configurações › Extensão do SEI.",
+  cadastro_invalido: "Confira os dados do cadastro: o órgão é obrigatório e cada campo tem até 300 letras.",
   captura_invalida: "Esta página tem andamentos demais para enviar de uma vez. Use Copiar e cole no gestorjus.",
   muitos_envios: "Muitos envios seguidos. Espere um minuto e tente de novo.",
   caixa_cheia:
@@ -117,6 +118,18 @@ function enviarAndamentos(conexao, dados) {
     orgao: dados.orgao || "",
     texto: formatarParaColar(dados),
     total: dados.andamentos.length,
+  });
+}
+
+// O cadastro rápido (migração 0010): os andamentos e os dados do processo, de uma vez. O app cria o processo
+// ao conferir a caixa de entrada; se ele já estiver no painel, só importa os andamentos.
+function cadastrarProcesso(conexao, dados, cadastro) {
+  return chamarGestorjus(conexao, "cadastrar_processo", {
+    processo: dados.processo || "",
+    orgao: cadastro.orgao || dados.orgao || "",
+    texto: formatarParaColar(dados),
+    total: dados.andamentos.length,
+    cadastro,
   });
 }
 

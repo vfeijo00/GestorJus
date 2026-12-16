@@ -49,12 +49,18 @@ function lerSei(doc) {
   }
 
   const cabecalho = {};
+  let interessados = "";
   const autuacao =
     doc.getElementById("tblSeiCabecalhoProcesso") || doc.getElementById("tblCabecalho") || porTitulo(/autua|cabe[çc]alho/i);
   if (autuacao) {
     for (const linha of autuacao.rows) {
       if (linha.cells.length < 2) continue;
-      cabecalho[limpar(linha.cells[0].textContent).replace(/:$/, "")] = limpar(linha.cells[1].textContent);
+      const rotulo = limpar(linha.cells[0].textContent).replace(/:$/, "");
+      cabecalho[rotulo] = limpar(linha.cells[1].textContent);
+      if (/^interessad/i.test(rotulo)) {
+        // Um por linha (separados por <br>): vira "Fulana; Beltrano".
+        interessados = [...linha.cells[1].childNodes].map((n) => limpar(n.textContent)).filter(Boolean).join("; ");
+      }
     }
   }
 
@@ -62,6 +68,8 @@ function lerSei(doc) {
     orgao: cabecalho["Órgão"] || "",
     processo: cabecalho["Processo"] || "",
     tipo: cabecalho["Tipo"] || "",
+    interessados,
+    endereco: doc.location ? doc.location.href : "", // a página do processo (no SEI interno, a do iframe)
     andamentos,
   };
 }

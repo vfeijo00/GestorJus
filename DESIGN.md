@@ -138,9 +138,9 @@ pequeno em cima (com * nos obrigatórios), em duas colunas; "Plano de interesse"
 escolha com setinha clara) e a mensagem ocupam a largura toda. Embaixo ficam "*Campos obrigatórios"
 e o botão "Enviar mensagem ›" com contorno claro. Os campos ficam em `RODAPE["campos"]`. O rodapé tem
 três colunas (Menu, Contato, Fale conosco). A foto (`assets/contato.jpg`, 4:5, levemente
-dessaturada) abre o rodapé, antes do convite final, num bloco próprio: a foto ocupa cerca de um
-quarto da largura e, ao lado e centrada na altura dela, vem a frase em Newsreader 300 itálico
-(`clamp(22px, 2.3vw, 34px)`), com o nome e a profissão logo abaixo. Uma linha fina separa esse bloco do
+dessaturada) abre o rodapé, antes do convite final, num bloco próprio: a foto ocupa cerca de 17%
+da largura (no mínimo 170px) e, ao lado e centrada na altura dela, vem a frase em Newsreader 300 itálico
+(`clamp(20px, 2vw, 29px)`), com o nome e a profissão logo abaixo. Uma linha fina separa esse bloco do
 convite. Embaixo ficam as colunas Menu, Contato (e-mail e telefone) e Fale conosco. No celular,
 tudo empilha.
 

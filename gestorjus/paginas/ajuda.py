@@ -24,6 +24,8 @@ FERRAMENTAS = (
         Recurso("Buscar", "Digite número, interessado, sistema ou órgão."),
         Recurso("Filtrar", "Clique no funil e marque órgão, sistema e responsável (dá para marcar mais de um de cada) "
                 "e a última atualização: hoje, ontem, 1 semana, 1 mês ou 1 ano."),
+        Recurso("Abrir um processo", "Clique no número do processo (ou no CNPJ): abre a página dele, em Processos e "
+                "CNPJ. O botão de voltar, no alto, traz de volta ao Painel Geral."),
         Recurso("Ver o histórico", "Selecione uma linha e clique em **Atualizar**. A janela é a mesma "
                 "da página do item, em Processos e CNPJ."),
         Recurso("Consultar todos de uma vez", "Clique nas setas circulares acima da tabela.", "DJe"),
@@ -37,14 +39,18 @@ FERRAMENTAS = (
         Recurso("Editar ou excluir", "Em **Cadastro**, selecione uma linha e use o lápis ou a lixeira."),
         Recurso("Encontrar um item", "Em **Itens monitorados**, busque pelo número ou nome, ou clique no funil e marque "
                 "item, sistema, órgão, responsável e última atualização. Quem se mexeu por último vem primeiro."),
-        Recurso("Abrir um item", "Clique no card do item. À esquerda ficam o título, a descrição e as movimentações; "
-                "à direita, a caixa de **Fontes**, com os ícones das ações logo acima dela."),
+        Recurso("Abrir um item", "Clique no card do item. A página é só dele: à esquerda ficam o título, a descrição e "
+                "as movimentações; à direita, a caixa de **Fontes**, com os ícones das ações logo acima dela."),
         Recurso("Descrever o item", "Clique no título ou no texto logo abaixo e escreva ali mesmo. Clique fora para "
                 "salvar; **Esc** desfaz."),
         Recurso("Ver as movimentações", "Ao lado do título **Movimentações**, clique em **Abrir tabela**. Na mesma "
                 "janela dá para consultar a fonte e atualizar. O **?** no canto explica cada parte."),
         Recurso("Ver dados e estatísticas", "Acima da caixa de Fontes, clique no ícone de gráfico: abrem os números de "
                 "movimentações, a última consulta e os dados do item."),
+        Recurso("Preencher os dados do processo", "Na janela de dados e estatísticas, clique em **Editar** ao lado de "
+                "**Dados do processo**: cliente, parte contrária, vara/turma, matéria, classe, andamentos, observações, "
+                "resumo, valor da causa atualizado e distribuição. Nenhum é obrigatório; em branco, vale o valor que o "
+                "gestorjus já conhece (aparece apagado dentro do campo). O resumo é a descrição abaixo do título."),
         Recurso("Adicionar fontes", "Clique no clipe, na caixa de Fontes, e escolha os PDFs (peças, decisões, "
                 "contratos). Só PDF é aceito. Ficam guardados com o item, para toda a equipe."),
         Recurso("Ver uma fonte", "Clique no nome dela, na caixa de Fontes: o PDF abre na tela, com os botões para "
@@ -55,6 +61,11 @@ FERRAMENTAS = (
                 "Com a extensão do gestorjus no Chrome, abra o processo no SEI, clique no ícone do gestorjus e em "
                 "**Enviar ao gestorjus**: os andamentos entram sozinhos no processo de mesmo número, em até 30 "
                 "segundos. Para instalar e conectar, vá em **Configurações › Extensão do SEI**.", "SEI"),
+        Recurso("Cadastrar um processo pela extensão",
+                "Se o processo aberto no SEI ainda não está no painel, a extensão mostra um formulário curto, já "
+                "preenchido com o órgão, o tipo, o interessado e a forma de acesso da página. Confira, preencha se "
+                "quiser cliente, parte contrária e responsável, e clique em **Cadastrar e enviar andamentos**: o "
+                "processo entra no painel em até 30 segundos, já com os andamentos.", "SEI"),
         Recurso("Trazer os andamentos sem a extensão",
                 "Copie a Lista de Andamentos do SEI e, na janela das movimentações (**Abrir tabela**), cole em **Colar "
                 "andamentos do SEI** e clique em **Importar**.", "SEI"),

@@ -10,6 +10,11 @@ Cada sessão aberta importa as capturas que chegaram depois que ela começou, al
 importou ainda. Como importar não repete andamentos, duas pessoas do escritório com o app aberto
 chegam ao mesmo resultado, e nenhuma delas grava por cima a importação da outra.
 
+Cadastro rápido (migração 0010): quando o processo ainda não está no painel, a extensão pode mandar, junto com
+os andamentos, os dados do processo (coluna "cadastro"). O app cria o processo com processo_da_captura e
+importa os andamentos nele. O id do processo novo vem do id da captura, então cada sessão aberta cria o
+mesmo processo e todas gravam a mesma lista.
+
 Para conectar, o app mostra um código curto (ex.: K7MQ-3XPD), que vale por 60 segundos (CODIGO_SEGUNDOS) e
 uma vez. A extensão traz o endereço do Supabase e a chave pública (extensao_sei/config.js), gera um token
 no navegador e troca o código pela conexão em extensao.parear (migração 0008). O banco guarda só o
@@ -27,7 +32,7 @@ from typing import Any, Iterable, Optional
 from sqlalchemy import bindparam, text
 
 from gestorjus.dados import db
-from gestorjus.regras import andamentos_sei
+from gestorjus.regras import andamentos_sei, detalhes_processo
 
 INTERVALO_SEGUNDOS = 30  # de quanto em quanto tempo o app confere a caixa de entrada
 GUARDAR_DIAS = 30  # capturas já importadas ficam esse tempo e depois são apagadas
@@ -67,6 +72,45 @@ def processos_do_numero(processos: Iterable[dict], numero: str) -> list[dict]:
     if not alvo:
         return []
     return [processo for processo in processos if digitos(processo.get("number")) == alvo]
+
+
+FORMAS_ACESSO = ("Restrito", "Consulta pública")  # as mesmas do cadastro no app (SEI_FORMAS_ACESSO)
+
+
+def processo_da_captura(captura: dict[str, Any]) -> Optional[dict[str, Any]]:
+    """O processo do SEI que o cadastro rápido da extensão pede, do jeito que o cadastro do app guarda.
+    None se a captura não traz cadastro ou se falta o número ou o órgão."""
+    cadastro = captura.get("cadastro") or {}
+    numero = (captura.get("processo") or "").strip()
+    orgao = _texto(cadastro.get("orgao")) or _texto(captura.get("orgao"))
+    if not cadastro or not digitos(numero) or not orgao:
+        return None
+    forma = _texto(cadastro.get("forma_acesso"))
+    link = _texto(cadastro.get("link"))
+    processo: dict[str, Any] = {
+        "id": "x" + re.sub(r"[^0-9a-f]", "", str(captura.get("id") or "").lower())[:11],
+        "number": numero,
+        "org": orgao,
+        "interessado": _texto(cadastro.get("interessado")),
+        "responsavel": _texto(cadastro.get("responsavel")),
+        "sistema_origem": "SEI",
+        "tipo": _texto(cadastro.get("tipo")),
+        "forma_acesso": forma if forma in FORMAS_ACESSO else "Consulta pública",
+        "link": link if re.match(r"https?://", link, re.IGNORECASE) else "",
+        "movements": [],
+        "last_query": None,
+        "cadastro_extensao": {"em": _hora_local(captura["recebida_em"]) if captura.get("recebida_em") else None,
+                              "por": _texto(captura.get("enviada_por"))},
+    }
+    detalhes = detalhes_processo.limpar({"cliente": _texto(cadastro.get("cliente")),
+                                         "parte_contraria": _texto(cadastro.get("parte_contraria"))})
+    if detalhes:
+        processo["detalhes"] = detalhes
+    return processo
+
+
+def _texto(valor: Any) -> str:
+    return " ".join(str(valor).split()) if isinstance(valor, str) else ""
 
 
 def _hora_local(momento: datetime) -> datetime:
@@ -158,12 +202,15 @@ def buscar_capturas(escritorio_id: str, desde: datetime, excluir: Optional[Itera
         linhas = conn.execute(
             text(
                 """
-                select id::text as id, processo, orgao, texto, total, recebida_em, importada_em
-                  from public.capturas_sei
-                 where escritorio_id = cast(:escritorio_id as uuid)
-                   and (importada_em is null or recebida_em >= :desde)
-                   and id::text <> all(cast(:excluir as text[]))
-                 order by recebida_em
+                select c.id::text as id, c.processo, c.orgao, c.texto, c.total, c.recebida_em, c.importada_em,
+                       c.cadastro, coalesce(nullif(p.nome, ''), p.email, '') as enviada_por
+                  from public.capturas_sei c
+                  left join public.conexoes_extensao x on x.id = c.conexao_id
+                  left join public.perfis p on p.id = x.criado_por
+                 where c.escritorio_id = cast(:escritorio_id as uuid)
+                   and (c.importada_em is null or c.recebida_em >= :desde)
+                   and c.id::text <> all(cast(:excluir as text[]))
+                 order by c.recebida_em
                  limit 200
                 """
             ),

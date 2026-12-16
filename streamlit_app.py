@@ -72,8 +72,8 @@ from gestorjus.integracoes.datajud_client import (  # noqa: E402
 )
 from gestorjus.paginas import ajuda, telas_acesso, tutoriais  # noqa: E402
 from gestorjus.regras import (  # noqa: E402
-    andamentos_sei, capturas_sei, documentos, exportacao, extrato_pdf, modelos_email, monitorados, novidades,
-    onboarding,
+    andamentos_sei, capturas_sei, detalhes_processo, documentos, exportacao, extrato_pdf, modelos_email, monitorados,
+    novidades, onboarding,
 )
 
 logger = logging.getLogger(__name__)
@@ -602,7 +602,12 @@ st.markdown(
     .item-dados { display:grid; grid-template-columns:repeat(auto-fill, minmax(210px, 1fr)); gap:1rem 1.6rem; margin:0;
         background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:1.1rem 1.25rem; }
     .item-dados dt { color:var(--faint); font:600 9.5px Inter; letter-spacing:1px; text-transform:uppercase; }
-    .item-dados dd { color:var(--ink); font:400 14px/1.45 var(--gj-sans); margin:.25rem 0 0; }
+    .item-dados dd { color:var(--ink); font:400 14px/1.45 var(--gj-sans); margin:.25rem 0 0; white-space:pre-line;
+        overflow-wrap:anywhere; }
+    .item-dados .largo { grid-column:1 / -1; }
+    .st-key-dados_cabeca .item-secao { margin:0; }
+    .st-key-dados_cabeca { margin:1.4rem 0 .6rem; }
+    .st-key-pc_editar_detalhes, .st-key-pc_editar_detalhes button { width:auto; flex-shrink:0; white-space:nowrap; }
 
 
     /* Status chips */
@@ -919,6 +924,17 @@ def colunas_uniformes(linhas: list[dict]) -> dict:
     cada coluna por igual até ocupar o espaço, então elas ficam iguais e sem rolagem lateral.
     """
     return {coluna: st.column_config.Column(width="small") for coluna in (linhas[0] if linhas else {})}
+
+
+ESTILO_ABRIR_ITEM = "color: #5E6B43; font-weight: 600"  # o número que abre a página do item (destaque)
+
+
+def linhas_escolhidas(selecao) -> list[int]:
+    """A linha escolhida numa tabela que aceita escolher a linha ou uma célula: a célula também vale pela linha."""
+    escolha = (selecao or {}).get("selection") or {}
+    if escolha.get("rows"):
+        return list(escolha["rows"])
+    return [escolha["cells"][0][0]] if escolha.get("cells") else []
 
 
 def estilizar_responsavel(df: pd.DataFrame):
@@ -3734,9 +3750,9 @@ def _plural_andamentos(n: int) -> str:
 
 
 def _importar_capturas_sei() -> list[str]:
-    """Importa o que chegou da extensão e devolve os avisos. Capturas de um processo que não está
-    cadastrado ficam esperando: entram sozinhas quando ele for cadastrado (ou são descartadas em
-    Configurações › Extensão do SEI)."""
+    """Importa o que chegou da extensão e devolve os avisos. Uma captura com cadastro rápido cria o processo,
+    se ele ainda não estiver no painel. As outras capturas de um processo que não está cadastrado ficam
+    esperando: entram sozinhas quando ele for cadastrado (ou são descartadas em Configurações › Extensão do SEI)."""
     escritorio_id = st.session_state["_perfil"]["escritorio_id"]
     desde = st.session_state.setdefault("_capturas_desde", datetime.now(timezone.utc))
     try:
@@ -3751,6 +3767,13 @@ def _importar_capturas_sei() -> list[str]:
         if captura["id"] in vistas:
             continue
         processos = capturas_sei.processos_do_numero(st.session_state.sei_processes, captura["processo"])
+        cadastrado_agora = None
+        if not processos and (cadastrado_agora := capturas_sei.processo_da_captura(captura)):
+            # Cadastro rápido pela extensão: o processo entra no painel (e o órgão, se for novo) antes dos andamentos.
+            st.session_state.sei_processes.append(cadastrado_agora)
+            if cadastrado_agora["org"] not in st.session_state.sei_orgaos:
+                st.session_state.sei_orgaos.append(cadastrado_agora["org"])
+            processos = [cadastrado_agora]
         if not processos:
             esperando.append({chave: captura[chave] for chave in ("id", "processo", "orgao", "total", "recebida_em")})
             if captura["id"] not in avisadas:
@@ -3768,8 +3791,13 @@ def _importar_capturas_sei() -> list[str]:
         if captura["importada_em"] is None:
             importadas.append(captura["id"])
         numero = processos[0]["number"]
-        avisos.append(f"{_plural_andamentos(novos).capitalize()} do SEI no processo {numero}." if novos
-                      else f"Andamentos do processo {numero} conferidos: nada novo.")
+        if cadastrado_agora:
+            por = cadastrado_agora["cadastro_extensao"]["por"]
+            avisos.append(f"Processo {numero} cadastrado pela extensão do SEI" + (f" por {por}" if por else "")
+                          + (f", com {novos} andamento{'s' if novos != 1 else ''}." if novos else "."))
+        else:
+            avisos.append(f"{_plural_andamentos(novos).capitalize()} do SEI no processo {numero}." if novos
+                          else f"Andamentos do processo {numero} conferidos: nada novo.")
     st.session_state["_capturas_esperando"] = esperando
     if importadas:
         try:
@@ -4162,13 +4190,18 @@ def ir_para(destino: str) -> None:
     if secao:
         st.session_state["pc_secao" if modulo == PROCESSOS_CNPJ else "le_secao"] = secao
     if modulo == PROCESSOS_CNPJ:
-        st.session_state.pop("pc_item", None)
+        _fechar_item()
+
+
+def _fechar_item() -> None:
+    st.session_state.pop("pc_item", None)
+    st.session_state.pop("pc_item_origem", None)
 
 
 def _trocar_secao(estado: str, nome: str) -> None:
     st.session_state[estado] = nome
     if estado == "pc_secao":
-        st.session_state.pop("pc_item", None)  # o menu sempre volta para a lista
+        _fechar_item()  # o menu sempre volta para a lista
 
 
 def menu_de_secoes(estado: str, secoes: tuple[str, ...]) -> str:
@@ -4301,22 +4334,29 @@ def _curto(texto: Optional[str], tamanho: int = 80) -> str:
     return texto if len(texto) <= tamanho else texto[:tamanho - 1].rstrip() + "…"
 
 
+def detalhes_automaticos(desc: dict) -> dict:
+    """Os detalhes do processo que vêm sozinhos (detalhes_processo.automaticos)."""
+    m, item = desc["metricas"], desc["item"]
+    return detalhes_processo.automaticos(
+        item, numero=desc["titulo"], datajud=_dados_datajud(item["number"]) if desc["kind"] == "DJe" else None,
+        ultima_data=m["ultima_data"], ultima_descricao=m["ultima_descricao"], total=m["total"])
+
+
 def campos_do_item(desc: dict) -> list[tuple[str, str]]:
-    """Os dados do item, na página dele e no extrato."""
+    """Os dados do item, na janela de dados e no extrato. Num processo, primeiro os detalhes que o escritório
+    acompanha (detalhes_processo.CAMPOS), depois os do cadastro."""
     item = desc["item"]
     if desc["kind"] == "CNPJ":
         return [("CNPJ", desc["titulo"]), ("Razão social", desc["nome"] or "não informada"),
                 ("Interessado", desc["interessado"]), ("Responsável", desc["responsavel"]),
                 ("Fonte", "Diário de Justiça Eletrônico Nacional (DJEN)")]
-    campos = [("Número do processo", desc["titulo"]), ("Tipo de processo", desc["tipo_processo"] or "não informado"),
-              ("Sistema", desc["sistema"]), ("Órgão", desc["orgao"] or "—"), ("Interessado", desc["interessado"]),
-              ("Responsável", desc["responsavel"])]
+    campos = detalhes_processo.linhas(item, detalhes_automaticos(desc))
+    campos += [("Sistema", desc["sistema"]), ("Órgão", desc["orgao"] or "—"), ("Interessado", desc["interessado"]),
+               ("Responsável", desc["responsavel"])]
     if desc["kind"] == "SEI":
         campos += [("Forma de acesso", item.get("forma_acesso") or "—"), ("Link de acesso", sei_link_status(item)[0])]
     if desc["kind"] == "DJe" and (fonte := _dados_datajud(item["number"])):
-        assuntos = ", ".join(a.get("nome", "") for a in fonte.get("assuntos", []) if a.get("nome"))
-        campos += [("Assunto", assuntos or "não informado"), ("Grau", fonte.get("grau") or "não informado"),
-                   ("Ajuizamento", format_date_br(fonte.get("dataAjuizamento")) or "não informado")]
+        campos.append(("Grau", fonte.get("grau") or "não informado"))
     return campos
 
 
@@ -4418,9 +4458,34 @@ def _editar_item(desc: dict) -> None:
      "TCU": show_edit_tcu_process_dialog}[desc["kind"]](indice)
 
 
-def _abrir_item(ref: str) -> None:
+def _abrir_item(ref: str, origem: Optional[str] = None) -> None:
+    """Abre a página do item. A origem é a tela para onde o botão de voltar leva (Painel Geral); sem ela,
+    volta para a lista de itens monitorados."""
     st.session_state.pc_item = ref
+    st.session_state.pc_item_origem = origem
     st.session_state.pop(f"_documentos_{ref}", None)  # relê os documentos (alguém da equipe pode ter anexado)
+
+
+def abrir_do_painel(tabela: str, coluna: str, itens: list[tuple[str, dict]]) -> Callable[[], None]:
+    """O clique numa célula da tabela do Painel Geral: na coluna do número, abre a página do item em
+    Processos e CNPJ. As outras células só escolhem a linha, para atualizar as movimentações."""
+    def ao_clicar() -> None:
+        celulas = ((st.session_state.get(tabela) or {}).get("selection") or {}).get("cells") or []
+        if not celulas:
+            return
+        linha, nome = celulas[0][0], celulas[0][1]
+        if nome != coluna or not 0 <= linha < len(itens):
+            return
+        st.session_state.active_module = PROCESSOS_CNPJ
+        st.session_state.pc_secao = PC_SECOES[0]
+        _abrir_item(ref_do_item(*itens[linha]), origem="Painel Geral")
+    return ao_clicar
+
+
+def _voltar_do_item() -> None:
+    if st.session_state.get("pc_item_origem") == "Painel Geral":
+        st.session_state.active_module = "Painel Geral"
+    _fechar_item()
 
 
 def _linha_do_item(posicao: int, desc: dict) -> None:
@@ -4580,6 +4645,76 @@ def _metricas_do_item(desc: dict) -> None:
         st.caption(". ".join(ritmo) + ".")
 
 
+_EDITANDO_DETALHES = "_editando_detalhes"  # o ref do processo com o formulário de detalhes aberto
+_REABRIR_DADOS = "_reabrir_dados"  # depois de salvar, a janela de dados volta aberta com os valores novos
+_ROTULOS_LARGOS = {detalhes_processo.ROTULOS[chave] for chave in detalhes_processo.TEXTOS_LONGOS}
+
+
+def _lista_de_dados(campos: list[tuple[str, str]]) -> str:
+    return '<dl class="item-dados">' + "".join(
+        f'<div class="{"largo" if nome in _ROTULOS_LARGOS else ""}"><dt>{html.escape(nome)}</dt>'
+        f"<dd>{html.escape(str(valor))}</dd></div>" for nome, valor in campos
+    ) + "</dl>"
+
+
+def _formulario_detalhes(desc: dict) -> None:
+    """Os detalhes do processo para editar. Nenhum campo é obrigatório; em branco, vale o valor automático,
+    que aparece apagado dentro do campo."""
+    item, ref = desc["item"], desc["ref"]
+    escritos, auto = item.get("detalhes") or {}, detalhes_automaticos(desc)
+    rotulos = detalhes_processo.ROTULOS
+
+    def dica(chave: str, exemplo: str = "") -> str:
+        valor = auto.get(chave)
+        return f"Automático: {detalhes_processo.exibir(valor)}" if valor else exemplo
+
+    with st.form(f"detalhes_form_{_chave(ref)}", border=False):
+        novos: dict = {}
+        esquerda, direita = st.columns(2)
+        with esquerda:
+            novos["cliente"] = st.text_input(rotulos["cliente"], value=escritos.get("cliente", ""))
+            novos["vara"] = st.text_input(rotulos["vara"], value=escritos.get("vara", ""),
+                                          placeholder=dica("vara", "Ex.: 3ª Vara Cível de Brasília"))
+            novos["classe"] = st.text_input(rotulos["classe"], value=escritos.get("classe", ""),
+                                            placeholder=dica("classe", "Ex.: Procedimento comum cível"))
+            novos["distribuicao"] = st.date_input(
+                rotulos["distribuicao"], value=escritos.get("distribuicao"), format="DD/MM/YYYY",
+                min_value=date(1900, 1, 1), max_value=date.today() + timedelta(days=365),
+                help=(f"Em branco, vale a data do DataJud: {detalhes_processo.exibir(auto['distribuicao'])}."
+                      if auto.get("distribuicao") else None))
+        with direita:
+            novos["parte_contraria"] = st.text_input(rotulos["parte_contraria"],
+                                                     value=escritos.get("parte_contraria", ""))
+            novos["materia"] = st.text_input(rotulos["materia"], value=escritos.get("materia", ""),
+                                             placeholder=dica("materia", "Ex.: Direito administrativo"))
+            novos["valor_causa"] = st.text_input(rotulos["valor_causa"], value=escritos.get("valor_causa", ""),
+                                                 placeholder="R$ 0,00")
+            st.text_input(rotulos["processo"], value=desc["titulo"], disabled=True,
+                          help="O número se edita no lápis, na página do processo.")
+        novos["andamentos"] = st.text_area(
+            rotulos["andamentos"], value=escritos.get("andamentos", ""), height=90,
+            placeholder=dica("andamentos", "Em que pé o processo está."))
+        novos["observacoes"] = st.text_area(rotulos["observacoes"], value=escritos.get("observacoes", ""), height=90)
+        resumo = st.text_area(rotulos["resumo"], value=item.get("descricao") or "", height=110,
+                              help="É a descrição que aparece abaixo do título do processo.")
+        salvar_col, cancelar_col, _ = st.columns([1, 1, 2])
+        salvar = salvar_col.form_submit_button("Salvar", type="primary", use_container_width=True)
+        cancelar = cancelar_col.form_submit_button("Cancelar", use_container_width=True)
+    if cancelar:
+        st.session_state.pop(_EDITANDO_DETALHES, None)
+        st.rerun(scope="fragment")
+    if salvar:
+        item["detalhes"] = detalhes_processo.limpar(novos)
+        item["detalhes_editados"] = {"em": datetime.now(), "por": nome_de_quem_usa()}
+        if resumo.strip() != (item.get("descricao") or "").strip():
+            item["descricao"] = resumo.strip()
+            item["descricao_editada"] = {"em": datetime.now(), "por": nome_de_quem_usa()}
+        st.session_state.pop(_EDITANDO_DETALHES, None)
+        st.session_state[_REABRIR_DADOS] = ref  # a página atrás também muda (o resumo é a descrição)
+        st.toast("Dados do processo salvos.", icon=":material/check:")
+        st.rerun()
+
+
 @dialogo("Dados e estatísticas", width="large")
 def show_dados_item_dialog(ref: str) -> None:
     desc = achar_item(ref)
@@ -4588,11 +4723,26 @@ def show_dados_item_dialog(ref: str) -> None:
         return
     st.markdown(f'<div class="eyebrow">{html.escape(rotulo_do_item(desc))}</div>', unsafe_allow_html=True)
     _metricas_do_item(desc)
-    rotulo = "Dados do CNPJ" if desc["kind"] == "CNPJ" else "Dados do processo"
-    st.markdown(f'<div class="eyebrow item-secao">{rotulo}</div>', unsafe_allow_html=True)
-    st.html('<dl class="item-dados">' + "".join(
-        f"<div><dt>{html.escape(nome)}</dt><dd>{html.escape(str(valor))}</dd></div>" for nome, valor in campos_do_item(desc)
-    ) + "</dl>")
+    if desc["kind"] == "CNPJ":
+        st.markdown('<div class="eyebrow item-secao">Dados do CNPJ</div>', unsafe_allow_html=True)
+        st.html(_lista_de_dados(campos_do_item(desc)))
+    else:
+        editando = st.session_state.get(_EDITANDO_DETALHES) == ref
+        with st.container(key="dados_cabeca", horizontal=True, vertical_alignment="center", gap="small"):
+            st.markdown('<div class="eyebrow item-secao">Dados do processo</div>', unsafe_allow_html=True,
+                        width="content")
+            st.space("stretch")
+            if not editando:
+                st.button("Editar", key="pc_editar_detalhes", icon=":material/edit:", type="tertiary",
+                          help="Cliente, parte contrária, vara, valor da causa e os outros detalhes (todos opcionais)",
+                          on_click=st.session_state.__setitem__, args=(_EDITANDO_DETALHES, ref))
+        if editando:
+            _formulario_detalhes(desc)
+        else:
+            st.html(_lista_de_dados(campos_do_item(desc)))
+            if editados := desc["item"].get("detalhes_editados"):
+                st.caption(f"Dados editados em {_quando(editados['em'])}"
+                           + (f" por {editados['por']}" if editados.get("por") else ""))
     if extratos := desc["item"].get("extratos"):
         ultimo = extratos[0]
         st.caption(f"Último extrato baixado em {_quando(ultimo['em'])}"
@@ -4758,7 +4908,11 @@ def _acoes_do_item(desc: dict) -> None:
                      help="Informar por e-mail" if m["total"] else "Sem movimentações para informar ainda."):
             show_informar_dialog(ref)
         if st.button(":material/insights:", key="pc_dados", help="Dados e estatísticas"):
+            st.session_state.pop(_EDITANDO_DETALHES, None)
             show_dados_item_dialog(ref)
+    if st.session_state.get(_REABRIR_DADOS) == ref:
+        st.session_state.pop(_REABRIR_DADOS)
+        show_dados_item_dialog(ref)
 
 
 @dialogo("Excluir fontes")
@@ -4857,8 +5011,8 @@ def render_item(desc: dict) -> None:
     a caixa de fontes. Os ícones das ações do item ficam acima da caixa, na linha do botão de voltar."""
     voltar_col, acoes_col = st.columns([5, 3], gap="large", vertical_alignment="center")
     with voltar_col:
-        st.button(":material/arrow_back: Itens monitorados", key="pc_voltar", type="tertiary",
-                  on_click=st.session_state.pop, args=("pc_item", None))
+        destino = st.session_state.get("pc_item_origem") or PC_SECOES[0]
+        st.button(f":material/arrow_back: {destino}", key="pc_voltar", type="tertiary", on_click=_voltar_do_item)
     with acoes_col:
         _acoes_do_item(desc)
     cabeca_col, fontes_col = st.columns([5, 3], gap="large")
@@ -4871,6 +5025,16 @@ def render_item(desc: dict) -> None:
 
 
 def render_processos_e_cnpj() -> None:
+    if "pc_secao" not in st.session_state:
+        tem_itens = any(st.session_state.get(lista) for lista in LISTA_DO_ITEM.values())
+        st.session_state.pc_secao = "Itens monitorados" if tem_itens else "Cadastro"
+    # Com um item aberto, a tela é só dele: sem o título da página e sem o menu de cima.
+    desc = achar_item(st.session_state.get("pc_item")) if st.session_state.pc_secao == PC_SECOES[0] else None
+    if desc is not None:
+        with st.container(key="pagina_item"):
+            render_item(desc)
+        return
+    _fechar_item()
     st.markdown(
         '<div class="hero"><div>'
         f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
@@ -4880,19 +5044,11 @@ def render_processos_e_cnpj() -> None:
         '</div></div>',
         unsafe_allow_html=True,
     )
-    if "pc_secao" not in st.session_state:
-        tem_itens = any(st.session_state.get(lista) for lista in LISTA_DO_ITEM.values())
-        st.session_state.pc_secao = "Itens monitorados" if tem_itens else "Cadastro"
     secao = menu_de_secoes("pc_secao", PC_SECOES)
     if secao == "Cadastro":
         render_cadastro()
-        return
-    desc = achar_item(st.session_state.get("pc_item"))
-    if desc is None:
-        st.session_state.pop("pc_item", None)
-        render_lista_de_itens()
     else:
-        render_item(desc)
+        render_lista_de_itens()
 
 
 def render_cadastro() -> None:
@@ -5377,6 +5533,8 @@ elif module == "Painel Geral":
     )
 
     st.markdown('<div class="eyebrow">TODOS OS ITENS MONITORADOS</div>', unsafe_allow_html=True)
+    st.caption("Clique no número de um processo" + (", ou no CNPJ," if conector_ativo("DJe") else "")
+               + " para abrir a página dele.")
 
     _painel_tabs = st.tabs(["Processos", "CNPJ"] if conector_ativo("DJe") else ["Processos"])
     painel_tab_processos = _painel_tabs[0]
@@ -5465,20 +5623,22 @@ elif module == "Painel Geral":
                 ]
                 painel_proc_styler = estilizar_responsavel(pd.DataFrame(painel_proc_rows)).apply(
                     estilo_ultima_consulta(painel_proc_momentos), axis=None
-                )
+                ).map(lambda _: ESTILO_ABRIR_ITEM, subset=["Número do processo"])
                 selection = st.dataframe(
                     painel_proc_styler,
                     use_container_width=True,
                     hide_index=True,
-                    on_select="rerun",
-                    selection_mode="single-row",
+                    on_select=abrir_do_painel("painel_proc_table", "Número do processo", filtered_proc_refs),
+                    selection_mode=["single-row", "single-cell"],
                     key="painel_proc_table",
                     column_config={
                         **colunas_uniformes(painel_proc_rows),
+                        "Número do processo": st.column_config.TextColumn(
+                            "Número do processo", help="Clique no número para abrir a página do processo"),
                         "Link": st.column_config.LinkColumn("Link", display_text="Abrir ↗", width="small"),
                     },
                 )
-                selected_rows = selection.get("selection", {}).get("rows", []) if selection else []
+                selected_rows = linhas_escolhidas(selection)
             legenda_de_filtros("painel_proc_filters", painel_proc_campos, len(filtered_proc_refs), len(painel_proc_refs))
 
             with painel_proc_hist_col:
@@ -5558,17 +5718,21 @@ elif module == "Painel Geral":
                     ]
                     painel_cnpj_styler = estilizar_responsavel(pd.DataFrame(painel_cnpj_rows)).apply(
                         estilo_ultima_consulta(painel_cnpj_momentos), axis=None
-                    )
+                    ).map(lambda _: ESTILO_ABRIR_ITEM, subset=["CNPJ"])
                     cnpj_selection = st.dataframe(
                         painel_cnpj_styler,
                         use_container_width=True,
                         hide_index=True,
-                        on_select="rerun",
-                        selection_mode="single-row",
+                        on_select=abrir_do_painel("painel_cnpj_table", "CNPJ",
+                                                  [("CNPJ", item) for item in filtered_cnpj_items]),
+                        selection_mode=["single-row", "single-cell"],
                         key="painel_cnpj_table",
-                        column_config=colunas_uniformes(painel_cnpj_rows),
+                        column_config={
+                            **colunas_uniformes(painel_cnpj_rows),
+                            "CNPJ": st.column_config.TextColumn("CNPJ", help="Clique no CNPJ para abrir a página dele"),
+                        },
                     )
-                    cnpj_selected_rows = cnpj_selection.get("selection", {}).get("rows", []) if cnpj_selection else []
+                    cnpj_selected_rows = linhas_escolhidas(cnpj_selection)
                 legenda_de_filtros("painel_cnpj_filters", painel_cnpj_campos, len(filtered_cnpj_items),
                                    len(st.session_state.monitored_cnpjs))
 

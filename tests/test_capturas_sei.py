@@ -42,3 +42,35 @@ def test_aplicar_importa_sem_repetir_e_usa_a_hora_da_captura():
     assert capturas_sei.aplicar(processo, ENVIADO_PELA_EXTENSAO, chegou - timedelta(days=1)) == 0
     assert len(processo["movements"]) == 5
     assert processo["last_query"] == chegou.astimezone().replace(tzinfo=None)
+
+
+def _captura_com_cadastro(**cadastro):
+    return {"id": "3f2a9c1e-77b0-4d2e-9a51-0c6d8e4f1a22", "processo": "23106.000000/2023-00", "orgao": "",
+            "texto": ENVIADO_PELA_EXTENSAO, "total": 5, "enviada_por": "Vinícius",
+            "recebida_em": datetime(2026, 12, 10, 14, 0, tzinfo=timezone.utc),
+            "cadastro": {"orgao": "UnB", **cadastro}}
+
+
+def test_cadastro_rapido_vira_processo_do_sei():
+    captura = _captura_com_cadastro(tipo=" Ato de  concentração ", forma_acesso="Restrito",
+                                    link="https://sei.unb.br/sei/processo_acesso_externo_consulta.php?id=1",
+                                    interessado="Fulana de Tal", cliente="Cliente X", parte_contraria="")
+    processo = capturas_sei.processo_da_captura(captura)
+    assert processo["number"] == "23106.000000/2023-00" and processo["org"] == "UnB"
+    assert processo["tipo"] == "Ato de concentração"
+    assert processo["forma_acesso"] == "Restrito" and processo["link"].startswith("https://sei.unb.br/")
+    assert processo["interessado"] == "Fulana de Tal" and processo["sistema_origem"] == "SEI"
+    assert processo["detalhes"] == {"cliente": "Cliente X"}
+    assert processo["cadastro_extensao"]["por"] == "Vinícius"
+    # O mesmo id em todas as sessões que importarem a captura: todas gravam a mesma lista.
+    assert processo["id"] == capturas_sei.processo_da_captura(captura)["id"] == "x3f2a9c1e77b"
+    assert capturas_sei.aplicar(processo, captura["texto"], captura["recebida_em"]) == 5
+
+
+def test_cadastro_rapido_desconfia_do_que_chega():
+    processo = capturas_sei.processo_da_captura(_captura_com_cadastro(forma_acesso="Outra", link="javascript:alert(1)"))
+    assert processo["forma_acesso"] == "Consulta pública" and processo["link"] == ""
+    assert "detalhes" not in processo
+    assert capturas_sei.processo_da_captura({**_captura_com_cadastro(), "cadastro": None}) is None
+    assert capturas_sei.processo_da_captura({**_captura_com_cadastro(), "processo": "sem número"}) is None
+    assert capturas_sei.processo_da_captura(_captura_com_cadastro(orgao="  ")) is None

@@ -280,7 +280,7 @@ RODAPE = {
     # Formulário de contato: ainda não envia nada (o botão não faz nada).
     # Bloco no começo do rodapé: a foto (assets/contato.jpg) com a frase ao lado, o nome e a profissão.
     "pessoa": "Vinícius Feijó",
-    "profissao": "Engenheiro, fundador do gestorjus",
+    "profissao": "Engenheiro, desenvolvedor do gestorjus",
     "frase": ("Com o gestorjus, busco garantir a praticidade e produtividade da engenharia "
               "como diferencial estratégico para os escritórios que querem um operacional eficiente."),
     # Coluna "Contato": (texto que aparece, link). O e-mail abre o programa de e-mail; o telefone, a discagem.
@@ -949,15 +949,15 @@ def _estilo() -> None:
     .gj-rodape-local b {{ display:block; font:italic 500 19px/1.2 var(--gj-serifa); color:var(--gj-claro); margin-bottom:.3rem; }}
     .gj-rodape-local span {{ display:block; font:300 13.5px/1.45 var(--gj-sans); color:rgba(242,236,225,.68); }}
     /* No começo do rodapé: a foto grande e, ao lado, a frase em itálico, com o nome e a profissão no pé. */
-    .gj-pessoa {{ display:grid; grid-template-columns:minmax(220px, 25%) 1fr; gap:clamp(2.5rem, 6vw, 6rem); align-items:center;
-        padding-bottom:clamp(4rem, 10vh, 6.5rem); margin-bottom:clamp(4rem, 10vh, 6.5rem);
+    .gj-pessoa {{ display:grid; grid-template-columns:minmax(170px, 17%) 1fr; gap:clamp(2rem, 4.5vw, 4.5rem); align-items:center;
+        padding-bottom:clamp(3rem, 7vh, 4.5rem); margin-bottom:clamp(3rem, 7vh, 4.5rem);
         border-bottom:1px solid rgba(242,236,225,.22); }}
     .gj-pessoa-foto {{ display:block; width:100%; aspect-ratio:4 / 5; object-fit:cover; object-position:center 25%;
         filter:saturate(.9); }}
     .gj-pessoa-texto {{ display:flex; flex-direction:column; justify-content:center; }}
-    .gj-pessoa blockquote {{ margin:0; padding:0; border:0; max-width:26em; font:italic 300 clamp(22px, 2.3vw, 34px)/1.32 var(--gj-serifa);
+    .gj-pessoa blockquote {{ margin:0; padding:0; border:0; max-width:26em; font:italic 300 clamp(20px, 2vw, 29px)/1.32 var(--gj-serifa);
         letter-spacing:-.01em; color:var(--gj-claro); }}
-    .gj-pessoa-assinatura {{ padding-top:2rem; }}
+    .gj-pessoa-assinatura {{ padding-top:1.4rem; }}
     .gj-pessoa-assinatura b {{ display:block; font:400 23px/1.15 var(--gj-serifa); color:var(--gj-claro); margin:0 0 .35rem; }}
     .gj-pessoa-assinatura span {{ display:block; font:300 15px/1.4 var(--gj-sans); letter-spacing:.02em;
         color:rgba(242,236,225,.68); }}
