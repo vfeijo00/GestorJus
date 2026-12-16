@@ -16,8 +16,10 @@ resultado das últimas consultas.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
+import pickle
 from datetime import date, datetime
 from typing import Any, Callable, MutableMapping
 
@@ -60,6 +62,7 @@ CHAVES_USUARIO = (
 CHAVES_CIFRADAS = frozenset({"email_sender_config"})
 
 _BASE = "_persistencia_base"  # {chave: como ela estava quando esta sessão a leu ou gravou, serializada}
+_CONFERIDO = "_persistencia_conferido"  # {chave: (impressão digital do valor, a base que corresponde a ele)}
 _A_TRAZER = "_persistencia_a_trazer"  # chaves com mudança dos outros já no banco, mas ainda não nesta sessão
 
 
@@ -103,6 +106,15 @@ def _decodificar(valor: Any) -> Any:
 
 def serializar(valor: Any) -> str:
     return json.dumps(_codificar(valor), sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _impressao(valor: Any) -> bytes | None:
+    """Uma impressão digital do valor, umas dez vezes mais rápida que serializar. Iguais: o valor é o mesmo.
+    Diferentes: pode ter mudado, e aí vale a serialização."""
+    try:
+        return hashlib.blake2b(pickle.dumps(valor, protocol=5), digest_size=16).digest()
+    except Exception:
+        return None
 
 
 def desserializar(texto: str) -> Any:
@@ -219,19 +231,26 @@ def salvar_se_mudou(estado: MutableMapping[str, Any], escritorio_id: str, usuari
     mexendo num item pela posição na lista. Vão para o banco do mesmo jeito e entram na próxima vez."""
     bases: dict[str, str] = estado.setdefault(_BASE, {})
     a_trazer: set[str] = estado.setdefault(_A_TRAZER, set())
+    conferidos: dict[str, tuple[bytes, str]] = estado.setdefault(_CONFERIDO, {})
     falhas: list[str] = []
     for chave in CHAVES_ESCRITORIO + CHAVES_USUARIO:
         if chave not in estado:
             continue
         try:
             mesclagem.garantir_ids(chave, estado[chave])
+            base = bases.get(chave)
+            impressao = _impressao(estado[chave])
+            pendente = trazer and chave in a_trazer
+            if base is not None and not pendente and impressao and conferidos.get(chave) == (impressao, base):
+                continue  # nada mudou desde a última conferência
             texto = serializar(estado[chave])
         except TypeError as exc:
             logger.warning("Chave %s não pôde ser serializada: %s", chave, exc)
             falhas.append(chave)
             continue
-        base = bases.get(chave)
-        if base == texto and not (trazer and chave in a_trazer):
+        if base == texto and not pendente:
+            if impressao:
+                conferidos[chave] = (impressao, base)
             continue
         junto: dict[str, str] = {}
 

@@ -21,6 +21,7 @@ from typing import Callable, Optional
 
 import pandas as pd
 import streamlit as st
+from streamlit.runtime.scriptrunner import get_script_run_ctx
 
 CODE_DIR = Path(__file__).resolve().parent
 if str(CODE_DIR) not in sys.path:
@@ -94,15 +95,22 @@ def _salvar_estado(trazer: bool = False) -> None:
     st.session_state["_aviso_salvamento"] = bool(falhas)
 
 
+def _so_o_fragment() -> bool:
+    """Se esta execução é só de um fragment ou janela, e não do app inteiro."""
+    ctx = get_script_run_ctx()
+    return ctx is None or bool(ctx.fragment_ids_this_run)
+
+
 def _com_salvamento(func: Callable) -> Callable:
-    """Diálogos e fragments rodam sem chegar ao fim do script; salva ao final de cada execução
-    deles também (inclusive quando terminam com st.rerun)."""
+    """Diálogos e fragments rodam sem chegar ao fim do script; salva ao final de cada execução deles também
+    (inclusive quando terminam com st.rerun). Numa execução do app inteiro, quem salva é o fim do script."""
     @functools.wraps(func)
     def wrapper(*args, **kwargs):
         try:
             return func(*args, **kwargs)
         finally:
-            _salvar_estado()
+            if _so_o_fragment():
+                _salvar_estado()
 
     return wrapper
 
@@ -741,6 +749,13 @@ st.markdown(
     .hero h1, .welcome-screen h1 { font:200 clamp(36px,4.2vw,60px)/1.05 var(--gj-serifa); letter-spacing:-.015em;
         font-variation-settings:'opsz' 72; color:var(--ink); }
     .lede { font:300 17px/1.5 var(--gj-sans); color:var(--muted); }
+    /* Painel Geral: as pendências do resumo, logo abaixo da situação do dia */
+    .lede b { font-weight:500; color:var(--ink); }
+    .hero.hero-resumo { margin-bottom:.4rem; }
+    .st-key-painel_resumo { margin-bottom:1.4rem; }
+    .st-key-painel_resumo button { border-radius:999px !important; padding:.3rem .95rem; min-height:0; }
+    .st-key-painel_resumo button p { font:400 13px/1.5 var(--gj-sans) !important; letter-spacing:0 !important;
+        text-transform:none !important; }
     .panel-title { font:300 26px/1.15 var(--gj-serifa); letter-spacing:-.01em; }
     .metric-value { font:300 36px/1.05 var(--gj-serifa); letter-spacing:-.01em; }
     .metric-hint { font:300 12px/1.4 var(--gj-sans); }
@@ -1033,6 +1048,7 @@ def campo_link_de_acesso(org: str, chave: str, link_atual: str = "") -> dict:
         # O link guardado só no processo (o que a extensão do SEI manda): sem esta opção, salvar o apagaria.
         links.insert(0, link_atual)
         rotulos.insert(0, f"Link atual · {_curto(link_atual, 60)}")
+        st.caption("Ao salvar, o link atual é guardado em Links e E-mails: restrito é o processo com link cadastrado lá.")
     opcoes = ["(nenhum)"] + rotulos + [NOVO_LINK]
     inicial = links.index(link_atual) + 1 if link_atual in links else 0
     escolha = st.selectbox("Link de acesso", opcoes, index=inicial, key=f"{chave}_escolha")
@@ -1058,10 +1074,14 @@ def campo_link_de_acesso(org: str, chave: str, link_atual: str = "") -> dict:
 
 
 def link_escolhido(escolha: dict, org: str, numero: str) -> str:
-    """O link a guardar no processo. Um link novo entra em Links e E-mails, vinculado ao processo."""
+    """O link a guardar num processo restrito. Se ainda não está em Links e E-mails, entra lá, vinculado a ele."""
     novo = escolha.get("novo")
     if novo is None:
-        return escolha["link"]
+        link = escolha["link"]
+        if link and not any(c.get("link") == link for c in st.session_state.credenciais):
+            st.session_state.credenciais.append({"nome": "", "link": link, "validade": None, "emails": [],
+                                                 "org": org, "processo": numero})
+        return link
     st.session_state.credenciais.append({**novo, "org": org, "processo": numero})
     return novo["link"]
 
@@ -1069,15 +1089,19 @@ def link_escolhido(escolha: dict, org: str, numero: str) -> str:
 SEI_LINK_STATUS_CATEGORIES = ["Ativo", "Em vencimento", "Vencido"]
 
 
+def forma_de_acesso(proc: dict) -> str:
+    return capturas_sei.forma_de_acesso(proc, st.session_state.credenciais)
+
+
 def sei_link_status(proc) -> tuple[str, str | None]:
     """Retorna (rótulo exibido, categoria) para o status do link de acesso do processo SEI.
 
     Categoria é uma de SEI_LINK_STATUS_CATEGORIES, ou None quando não se aplica
     (consulta pública ou link não cadastrado)."""
-    if proc.get("forma_acesso") != "Restrito":
+    if forma_de_acesso(proc) != "Restrito":
         return "Consulta pública", None
-    credencial = find_credencial_for_processo(proc["number"])
-    if credencial and credencial.get("link"):
+    credencial = capturas_sei.credencial_do_processo(proc, st.session_state.credenciais)
+    if credencial:
         validade = credencial.get("validade")
         if not validade:
             return "Ativo (sem prazo informado)", "Ativo"
@@ -1087,8 +1111,6 @@ def sei_link_status(proc) -> tuple[str, str | None]:
         if dias <= st.session_state.get("alerta_vencimento_dias", 10):
             return f"Vence em {dias} dia(s)", "Em vencimento"
         return f"Válido até {validade.strftime('%d/%m/%Y')}", "Ativo"
-    if proc.get("link"):
-        return "Ativo (sem prazo informado)", "Ativo"
     return "Link não cadastrado", None
 
 
@@ -1098,7 +1120,7 @@ def sei_consultar_link(proc: dict) -> str | None:
     pública do órgão quando a forma de acesso for consulta pública."""
     if proc.get("link"):
         return proc["link"]
-    if proc.get("forma_acesso") == "Consulta pública":
+    if forma_de_acesso(proc) == "Consulta pública":
         return SEI_CONSULTA_PUBLICA_URLS.get(proc["org"])
     return (find_credencial_for_processo(proc["number"]) or {}).get("link")
 
@@ -2317,9 +2339,11 @@ DATE_INPUT_FORMATS = ("%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%d",
 
 def parse_date_value(value):
     """Converte datas das APIs para date real, para ordenação correta em tabelas."""
-    if not value:
-        return None
-    text = str(value)
+    return _data_do_texto(str(value)) if value else None
+
+
+@functools.lru_cache(maxsize=50_000)  # as mesmas datas são lidas de novo a cada clique
+def _data_do_texto(text: str):
     for fmt in DATE_INPUT_FORMATS:
         try:
             return datetime.strptime(text, fmt).date()
@@ -2353,7 +2377,7 @@ CONSULTAR_EM = {
 SEI_AJUDA = {
     "atualizar": "**Consultar** abre o processo no SEI do órgão, pelo link de acesso cadastrado ou pelo portal de "
                  "consulta pública. Lá, clique no ícone do gestorjus no Chrome e em **Enviar ao gestorjus**: os "
-                 "andamentos chegam aqui sozinhos, em até 30 segundos (a extensão se instala e se conecta em "
+                 "andamentos chegam aqui sozinhos, em até 10 segundos (a extensão se instala e se conecta em "
                  "Configurações › Extensão do SEI). Sem a extensão, copie a Lista de Andamentos, volte, cole em "
                  "**Colar andamentos do SEI** e clique em **Importar**. Cada órgão publica no próprio SEI, por isso "
                  "as movimentações são trazidas para cá assim.",
@@ -3210,10 +3234,11 @@ def show_edit_sei_process_dialog(index: int) -> None:
         key=f"sei_edit_org_{index}",
     )
 
+    forma_atual = forma_de_acesso(item)
     edit_forma_acesso = st.selectbox(
         "Forma de acesso",
         SEI_FORMAS_ACESSO,
-        index=SEI_FORMAS_ACESSO.index(item["forma_acesso"]) if item.get("forma_acesso") in SEI_FORMAS_ACESSO else 0,
+        index=SEI_FORMAS_ACESSO.index(forma_atual) if forma_atual in SEI_FORMAS_ACESSO else 0,
         key=f"sei_edit_forma_{index}",
     )
 
@@ -3222,8 +3247,10 @@ def show_edit_sei_process_dialog(index: int) -> None:
     if edit_forma_acesso == "Restrito":
         edit_link_escolha = campo_link_de_acesso(edit_org, f"sei_edit_link_{index}", item.get("link") or "")
     else:
+        if capturas_sei.credencial_do_processo(item, st.session_state.credenciais):
+            st.caption("O link deste processo está em Links e E-mails. Enquanto estiver vinculado lá, ele continua Restrito.")
         edit_link_text = st.text_input(
-            "Link de acesso", value=item.get("link") or "", placeholder="https://sei.orgao.gov.br/... (opcional)",
+            "Link de acesso", value="" if forma_atual == "Restrito" else item.get("link") or "", placeholder="https://sei.orgao.gov.br/... (opcional)",
             key=f"sei_edit_link_text_{index}",
         )
 
@@ -3909,16 +3936,40 @@ def _config_aparencia() -> None:
 
 # ---------------------------------------------------------------------------
 # Caixa de entrada (caixa_entrada.py): a extensão do SEI e, no futuro, as consultas automáticas deixam nela as
-# movimentações, e o app as importa sozinho, a cada 30 s, no processo de mesmo número (conectores.py).
+# movimentações, e o app as importa sozinho, a cada 10 s, no processo de mesmo número (conectores.py).
 # ---------------------------------------------------------------------------
 
 _LOTE_A_ABRIR = "_lote_a_abrir"  # refs dos processos de um aviso de vários, para a janela com a lista deles
 _POPUPS = "_popups_captura"  # os avisos do que chegou na caixa de entrada, clicáveis, no alto à direita
+_BUSCA = "_busca_da_caixa"  # a conferência da caixa que corre à parte, enquanto a página é desenhada
+_BUSCA_EM = "_busca_da_caixa_em"  # quando a última conferência começou
 POPUP_SEGUNDOS = 60  # quando o aviso sai da lista; na tela ele some antes, pelo CSS (.st-key-popups)
 
 
 def _plural_andamentos(n: int) -> str:
     return f"{n} andamento{'s' if n != 1 else ''} novo{'s' if n != 1 else ''}"
+
+
+def _conferir_caixa() -> Optional[list[dict]]:
+    """O que há na caixa de entrada. Nunca segura um clique: só o fragment, que roda sozinho de tempos em tempos,
+    espera o banco. Na execução do app inteiro, a conferência (se já passou da hora, porque cada clique recomeça
+    a contagem do fragment) corre à parte, e o resultado entra na execução seguinte."""
+    def consulta() -> tuple:
+        st.session_state[_BUSCA_EM] = time.time()
+        return (st.session_state["_perfil"]["escritorio_id"], [c.sistema for c in _conectores_ativos()],
+                st.session_state.setdefault("_capturas_desde", datetime.now(timezone.utc)),
+                set(st.session_state.get("_capturas_vistas") or ()))
+
+    if _so_o_fragment():
+        st.session_state.pop(_BUSCA, None)
+        return caixa_entrada.buscar(*consulta())
+    busca = st.session_state.get(_BUSCA)
+    if busca is not None and busca.done():
+        del st.session_state[_BUSCA]
+        return busca.result()
+    if busca is None and time.time() - st.session_state.get(_BUSCA_EM, 0) >= caixa_entrada.INTERVALO_SEGUNDOS:
+        st.session_state[_BUSCA] = caixa_entrada.buscar_a_parte(*consulta())
+    return None
 
 
 def _importar_capturas() -> list[dict]:
@@ -3927,12 +3978,12 @@ def _importar_capturas() -> list[dict]:
     painel. As outras de um processo não cadastrado ficam esperando: entram sozinhas quando ele for cadastrado
     (ou são descartadas em Configurações › Extensão do SEI)."""
     escritorio_id = st.session_state["_perfil"]["escritorio_id"]
-    desde = st.session_state.setdefault("_capturas_desde", datetime.now(timezone.utc))
     try:
-        capturas = caixa_entrada.buscar(escritorio_id, [c.sistema for c in _conectores_ativos()], desde,
-                                        excluir=st.session_state.get("_capturas_vistas"))
+        capturas = _conferir_caixa()
     except Exception:
         logger.warning("Não foi possível ler a caixa de entrada.", exc_info=True)
+        return []
+    if capturas is None:  # sem conferência nova nesta execução: o que esperava continua esperando
         return []
     vistas = st.session_state.setdefault("_capturas_vistas", set())
     avisadas = st.session_state.setdefault("_capturas_avisadas", set())
@@ -4273,7 +4324,8 @@ if st.session_state.get("_estado_carregado") != _perfil_logado["escritorio_id"]:
         st.stop()
     st.session_state["_estado_carregado"] = _perfil_logado["escritorio_id"]
     st.session_state["_capturas_desde"] = datetime.now(timezone.utc)
-    for _chave_captura in ("_capturas_vistas", "_capturas_avisadas", "_capturas_esperando", "_codigo_extensao", _POPUPS):
+    for _chave_captura in ("_capturas_vistas", "_capturas_avisadas", "_capturas_esperando", "_codigo_extensao", _POPUPS,
+                           _BUSCA, _BUSCA_EM):
         st.session_state.pop(_chave_captura, None)
     st.session_state.pop(telas_acesso.EXTRAS_PRIMEIRO_ACESSO, None)
     st.session_state.pop("process_number", None)
@@ -4520,7 +4572,8 @@ def ultimas_atualizacoes(limite: Optional[int] = ULTIMAS_ATUALIZACOES) -> list[d
 
 
 def achar_item(ref: Optional[str]) -> Optional[dict]:
-    return next((desc for desc in itens_monitorados() if desc["ref"] == ref), None) if ref else None
+    return next((descrever_item(kind, item) for kind, itens in _grupos_monitorados() for item in itens
+                 if ref_do_item(kind, item) == ref), None) if ref else None
 
 
 def rotulo_do_item(desc: dict) -> str:
@@ -4544,6 +4597,90 @@ def novas_por_ver(desc: dict) -> Optional[int]:
     contagens = [novidades.por_ver(desc["item"], fonte, linhas) for fonte, linhas in desc["fontes"].items()]
     conhecidas = [n for n in contagens if n is not None]
     return sum(conhecidas) if conhecidas else None
+
+
+_PENDENCIA = "_painel_pendencia"  # a pendência do resumo que está filtrando o Painel Geral: "novidade" ou "sem_consulta"
+
+
+def _tem_novidade_por_ver(item: dict) -> bool:
+    """Se vale a pena contar as novas do item: sem foto de antes, ou já vistas, não há o que contar."""
+    return any(not foto.get("vista") for foto in (item.get(novidades.CHAVE) or {}).values())
+
+
+def _filtrar_por_pendencia(pendencia: str, refs: set[str]) -> None:
+    """Liga ou desliga o filtro de uma pendência. Ao ligar, tira os outros, que poderiam esconder algum item."""
+    if st.session_state.get(_PENDENCIA) == pendencia:
+        st.session_state.pop(_PENDENCIA)
+        return
+    st.session_state[_PENDENCIA] = pendencia
+    for tabela in ("proc", "cnpj"):
+        st.session_state.pop(f"painel_{tabela}_filters", None)
+        st.session_state[f"painel_{tabela}_search"] = ""
+    _mostrar_aba_do_painel("CNPJ" if all(ref.startswith("CNPJ:") for ref in refs) else "Processos")
+
+
+def _mostrar_aba_do_painel(aba: str) -> None:
+    # Chave nova a cada vez: as abas são redesenhadas já na pedida. Sem on_change, trocar de aba não recarrega.
+    st.session_state["_painel_aba"] = (aba, st.session_state.get("_painel_aba", ("", 0))[1] + 1)
+
+
+def _abrir_links_a_vencer() -> None:
+    st.session_state["cred_filters"] = {"status": ["Vencido", "Em vencimento"]}
+    ir_para(f"Links e E-mails › {LE_SECOES[0]}")
+
+
+def render_resumo_do_painel() -> Optional[set[str]]:
+    """O topo do Painel Geral: o que chegou e ninguém viu, e o que precisa ser feito. Devolve os refs dos itens
+    da pendência escolhida, para filtrar as tabelas, ou None se nenhuma está escolhida."""
+    prazo = st.session_state.prazo_sem_consulta_dias
+    novas, novidade, sem_consulta = 0, set(), set()
+    for kind, itens in _grupos_monitorados():
+        for item in itens:
+            ref, momento = ref_do_item(kind, item), ultima_consulta_de(kind, item)
+            if _tem_novidade_por_ver(item) and (n := novas_por_ver(descrever_item(kind, item))):
+                novas += n
+                novidade.add(ref)
+            if momento is None or dias_desde(momento) > prazo:
+                sem_consulta.add(ref)
+    links = collect_link_alerts()
+    sei = {item["number"]: ref_do_item("SEI", item) for item in st.session_state.sei_processes}
+    dos_links = {sei.get(alerta["item"].get("processo")) or f"link:{alerta['index']}" for alerta in links}
+    cnpjs = sum(ref.startswith("CNPJ:") for ref in novidade)
+    if any(itens for _, itens in _grupos_monitorados()):
+        data, situacao = monitorados.resumo_do_dia(novas, len(novidade) - cnpjs, cnpjs,
+                                                   len(novidade | sem_consulta | dos_links))
+    else:
+        data, situacao = "", "Cadastre um processo para acompanhar aqui as novidades e o que precisa ser feito."
+    st.markdown(
+        '<div class="hero hero-resumo"><div>'
+        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
+        '<h1>Painel Geral</h1>'
+        f'<div class="lede"><b>{data}</b> {situacao}</div>'
+        '</div></div>',
+        unsafe_allow_html=True,
+    )
+    pendencias = {"novidade": novidade, "sem_consulta": sem_consulta}
+    if not pendencias.get(st.session_state.get(_PENDENCIA)):
+        st.session_state.pop(_PENDENCIA, None)  # a última foi resolvida: volta a mostrar todos
+    escolhida = st.session_state.get(_PENDENCIA)
+    dias = f"{prazo} dia{'s' if prazo != 1 else ''}"
+    with st.container(key="painel_resumo", horizontal=True, gap="small"):
+        for pendencia, texto, ajuda_do_botao in (
+            ("novidade", f"{len(novidade)} com novidade para ver",
+             "Movimentações novas que ninguém do escritório abriu ainda"),
+            ("sem_consulta", f"{len(sem_consulta)} sem consulta há mais de {dias}",
+             "Inclui os que nunca foram consultados. O prazo está em Configurações › Alertas"),
+        ):
+            refs, ligada = pendencias[pendencia], pendencia == escolhida
+            if refs:
+                st.button(f":material/close: {texto}" if ligada else texto, key=f"painel_resumo_{pendencia}",
+                          type="primary" if ligada else "secondary", on_click=_filtrar_por_pendencia,
+                          args=(pendencia, refs), help="Mostrar todos de novo" if ligada else ajuda_do_botao)
+        if links:
+            st.button(f"{len(links)} link{'s' if len(links) != 1 else ''} vencido{'s' if len(links) != 1 else ''} "
+                      "ou a vencer", key="painel_resumo_links", on_click=_abrir_links_a_vencer,
+                      help="Abre os links de acesso, para pedir a renovação")
+    return pendencias.get(escolhida)
 
 
 def _consultado(momento: Optional[datetime]) -> str:
@@ -4583,7 +4720,7 @@ def campos_do_item(desc: dict) -> list[tuple[str, str]]:
     campos += [("Sistema", desc["sistema"]), ("Órgão", desc["orgao"] or "—"), ("Interessado", desc["interessado"]),
                ("Responsável", desc["responsavel"])]
     if desc["kind"] == "SEI":
-        campos += [("Forma de acesso", item.get("forma_acesso") or "—"), ("Link de acesso", sei_link_status(item)[0])]
+        campos += [("Forma de acesso", forma_de_acesso(item) or "—"), ("Link de acesso", sei_link_status(item)[0])]
     if desc["kind"] == "DJe" and (fonte := _dados_datajud(item["number"])):
         campos.append(("Grau", fonte.get("grau") or "não informado"))
     return campos
@@ -5422,7 +5559,7 @@ def render_cadastro() -> None:
             ("responsaveis", "Responsável", opcoes_de(sei_todos, responsavel_de), True),
         ]
         filtered_processes_todos = monitorados.filtrar(sei_todos, st.session_state.get("sei_filters_todos"), {
-            "orgaos": lambda p: p["org"], "formas_acesso": lambda p: p.get("forma_acesso"),
+            "orgaos": lambda p: p["org"], "formas_acesso": forma_de_acesso,
             "responsaveis": responsavel_de,
         })
 
@@ -5435,7 +5572,7 @@ def render_cadastro() -> None:
                     "Órgão": proc["org"],
                     "Interessado": proc.get("interessado") or "não informado",
                     "Responsável": proc.get("responsavel") or "não informado",
-                    "Forma de acesso": proc.get("forma_acesso") or "—",
+                    "Forma de acesso": forma_de_acesso(proc) or "—",
                     "Link de acesso": sei_consultar_link(proc),
                     "Status do link": sei_link_status(proc)[0],
                 }
@@ -5683,23 +5820,15 @@ if module is None:
                 sair_da_conta()
 
 elif module == "Painel Geral":
-    st.markdown(
-        '<div class="hero"><div>'
-        f'<div class="rotulo-pagina">gestorjus · {html.escape(st.session_state.firm_profile["nome"])}</div>'
-        '<h1>Painel Geral</h1>'
-        '<div class="lede">Visão consolidada de todos os processos, CNPJs e órgãos monitorados pelo escritório, '
-        'reunidos em um único lugar.</div>'
-        '</div></div>',
-        unsafe_allow_html=True,
-    )
+    painel_refs_da_pendencia = render_resumo_do_painel()
 
     _painel_abas = ["Processos", "CNPJ"] if conector_ativo("DJe") else ["Processos"]
     item_do_aviso = achar_item(st.session_state.pop(_TABELA_A_ABRIR, None))
     if item_do_aviso:
-        aba_do_aviso = "CNPJ" if item_do_aviso["kind"] == "CNPJ" else "Processos"
-        if aba_do_aviso in _painel_abas:
-            st.session_state["painel_aba"] = aba_do_aviso
-    _painel_tabs = st.tabs(_painel_abas, key="painel_aba", on_change="rerun")
+        _mostrar_aba_do_painel("CNPJ" if item_do_aviso["kind"] == "CNPJ" else "Processos")
+    _painel_aba, _painel_aba_vez = st.session_state.get("_painel_aba", ("Processos", 0))
+    _painel_tabs = st.tabs(_painel_abas, default=_painel_aba if _painel_aba in _painel_abas else None,
+                           key=f"painel_abas_{_painel_aba_vez}")
     painel_tab_processos = _painel_tabs[0]
 
     with painel_tab_processos:
@@ -5743,6 +5872,8 @@ elif module == "Painel Geral":
             ]
             filtered_proc_refs = monitorados.filtrar(
                 painel_proc_refs, st.session_state.get("painel_proc_filters"), painel_proc_valores)
+            if painel_refs_da_pendencia is not None:
+                filtered_proc_refs = [par for par in filtered_proc_refs if ref_do_item(*par) in painel_refs_da_pendencia]
             if painel_proc_search.strip():
                 painel_proc_term = painel_proc_search.strip().lower()
                 filtered_proc_refs = [
@@ -5846,6 +5977,9 @@ elif module == "Painel Geral":
                 filtered_cnpj_items = monitorados.filtrar(
                     st.session_state.monitored_cnpjs, st.session_state.get("painel_cnpj_filters"),
                     {"responsaveis": responsavel_de, "ultima": lambda item: ultima_consulta_de("CNPJ", item)})
+                if painel_refs_da_pendencia is not None:
+                    filtered_cnpj_items = [item for item in filtered_cnpj_items
+                                           if ref_do_item("CNPJ", item) in painel_refs_da_pendencia]
                 if painel_cnpj_search.strip():
                     painel_cnpj_term = painel_cnpj_search.strip().lower()
                     filtered_cnpj_items = [

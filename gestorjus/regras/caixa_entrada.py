@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import date, datetime
 from typing import Any, Iterable, Optional
 
@@ -25,7 +26,7 @@ from sqlalchemy import bindparam, text
 from gestorjus.dados import db
 from gestorjus.regras import andamentos_sei
 
-INTERVALO_SEGUNDOS = 30  # de quanto em quanto tempo o app confere a caixa de entrada
+INTERVALO_SEGUNDOS = 10  # de quanto em quanto tempo o app confere a caixa de entrada
 GUARDAR_DIAS = 30  # capturas já importadas ficam esse tempo e depois são apagadas
 AVISOS_SEPARADOS = 3  # até aqui, um aviso por processo; acima disso, um aviso só para todos
 
@@ -164,6 +165,14 @@ def buscar(escritorio_id: str, sistemas: Iterable[str], desde: datetime,
              "excluir": sorted(excluir or ())},
         ).mappings().all()
     return [dict(linha) for linha in linhas]
+
+
+_A_PARTE = ThreadPoolExecutor(max_workers=2, thread_name_prefix="caixa-entrada")
+
+
+def buscar_a_parte(*args: Any) -> Future:
+    """`buscar` sem esperar o banco: quem pediu lê o resultado depois."""
+    return _A_PARTE.submit(buscar, *args)
 
 
 def marcar_importadas(escritorio_id: str, ids: list[str]) -> None:

@@ -21,6 +21,8 @@ class Ferramenta(NamedTuple):
 
 FERRAMENTAS = (
     Ferramenta("Painel Geral", ":material/space_dashboard:", "Todos os processos numa tabela só.", "Painel Geral", (
+        Recurso("Resumo do dia", "No alto, as movimentações novas que ninguém do escritório viu e o que precisa ser feito. "
+                "Clique numa pendência para ver só os itens dela; clique de novo para voltar a todos."),
         Recurso("Buscar", "Digite número, interessado, sistema ou órgão."),
         Recurso("Filtrar", "Clique no funil e marque órgão, sistema e responsável (dá para marcar mais de um de cada) "
                 "e a última atualização: hoje, ontem, 1 semana, 1 mês ou 1 ano. No órgão, digite parte do nome para "
@@ -62,13 +64,13 @@ FERRAMENTAS = (
                 "da caixa. Antes de excluir, a janela mostra quais são."),
         Recurso("Trazer os andamentos do SEI",
                 "Com a extensão do gestorjus no Chrome, abra o processo no SEI, clique no ícone do gestorjus e em "
-                "**Enviar ao gestorjus**: os andamentos entram sozinhos no processo de mesmo número, em até 30 "
+                "**Enviar ao gestorjus**: os andamentos entram sozinhos no processo de mesmo número, em até 10 "
                 "segundos. Para instalar e conectar, vá em **Configurações › Extensão do SEI**.", "SEI"),
         Recurso("Cadastrar um processo pela extensão",
                 "Se o processo aberto no SEI ainda não está no painel, a extensão mostra um formulário curto, já "
                 "preenchido com o órgão, o tipo, o interessado e a forma de acesso da página. Confira, preencha se "
                 "quiser cliente, parte contrária e responsável, e clique em **Cadastrar e enviar andamentos**: o "
-                "processo entra no painel em até 30 segundos, já com os andamentos.", "SEI"),
+                "processo entra no painel em até 10 segundos, já com os andamentos.", "SEI"),
         Recurso("Trazer os andamentos sem a extensão",
                 "Copie a Lista de Andamentos do SEI e, na janela das movimentações (**Abrir tabela**), cole em **Colar "
                 "andamentos do SEI** e clique em **Importar**.", "SEI"),

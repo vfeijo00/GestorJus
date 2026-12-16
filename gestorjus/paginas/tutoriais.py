@@ -381,7 +381,7 @@ def _atualizar() -> _Cena:
         c.por("janela", _caixa(232, 146 + 26 * i, 340, 24) + "".join(
             _texto(x, 162 + 26 * i, t) for x, t in zip((244, 318, 372), (data, unidade, descricao))),
             atraso=.6 + .2 * i)
-    c.passo("Em até 30 segundos os andamentos chegam sozinhos. Sem a extensão, copie a lista no SEI e cole em "
+    c.passo("Em até 10 segundos os andamentos chegam sozinhos. Sem a extensão, copie a lista no SEI e cole em "
             "**Colar andamentos do SEI**.", 402, 119)
     return c
 

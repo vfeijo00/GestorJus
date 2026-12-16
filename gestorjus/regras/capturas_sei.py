@@ -3,7 +3,7 @@
 A extensão lê a Lista de Andamentos na página do SEI e grava na caixa de entrada do escritório
 (public.capturas_sei, migração 0007), pela função extensao.receber_andamentos da Data API do
 Supabase. Daí em diante o caminho é o de qualquer sistema (caixa_entrada.py e conectores.py): o app confere
-a caixa a cada 30 s e importa cada captura no processo de mesmo número. O texto é o mesmo que a extensão
+a caixa a cada 10 s e importa cada captura no processo de mesmo número. O texto é o mesmo que a extensão
 copia para colar, então os dois caminhos (enviar e colar) passam pela mesma leitura (andamentos_sei.py).
 
 Aqui fica só o que é do SEI: a conexão da extensão, o cadastro rápido e o link de acesso.
@@ -60,6 +60,23 @@ def hash_token(token: str) -> str:
 FORMAS_ACESSO = ("Restrito", "Consulta pública")  # as mesmas do cadastro no app (SEI_FORMAS_ACESSO)
 
 
+def forma_de_acesso(processo: dict[str, Any], credenciais: list[dict[str, Any]]) -> str:
+    """Restrito é só o processo acessado por um link cadastrado em Links de acesso. Um processo com outro endereço
+    é de consulta pública no SEI. Sem endereço nenhum, vale o que foi escolhido no cadastro."""
+    if credencial_do_processo(processo, credenciais):
+        return "Restrito"
+    if processo.get("link"):
+        return "Consulta pública"
+    return processo.get("forma_acesso") or ""
+
+
+def credencial_do_processo(processo: dict[str, Any], credenciais: list[dict[str, Any]]) -> Optional[dict[str, Any]]:
+    """O link de acesso cadastrado que abre o processo: o vinculado ao número dele ou o que foi escolhido nele."""
+    com_link = [c for c in credenciais if c.get("link")]
+    return (next((c for c in com_link if c.get("processo") and c["processo"] == processo.get("number")), None)
+            or next((c for c in com_link if c["link"] == processo.get("link")), None))
+
+
 def processo_da_captura(captura: dict[str, Any]) -> Optional[dict[str, Any]]:
     """O processo do SEI que o cadastro rápido da extensão pede, do jeito que o cadastro do app guarda.
     None se a captura não traz cadastro ou se falta o número ou o órgão."""
@@ -68,7 +85,7 @@ def processo_da_captura(captura: dict[str, Any]) -> Optional[dict[str, Any]]:
     orgao = _texto(cadastro.get("orgao")) or _texto(captura.get("orgao"))
     if not cadastro or not digitos(numero) or not orgao:
         return None
-    forma = _texto(cadastro.get("forma_acesso"))
+    forma, link = _texto(cadastro.get("forma_acesso")), _link(cadastro.get("link"))
     processo: dict[str, Any] = {
         "id": "x" + re.sub(r"[^0-9a-f]", "", str(captura.get("id") or "").lower())[:11],
         "number": numero,
@@ -77,8 +94,8 @@ def processo_da_captura(captura: dict[str, Any]) -> Optional[dict[str, Any]]:
         "responsavel": _texto(cadastro.get("responsavel")),
         "sistema_origem": "SEI",
         "tipo": _texto(cadastro.get("tipo")),
-        "forma_acesso": forma if forma in FORMAS_ACESSO else "Consulta pública",
-        "link": _link(cadastro.get("link")),
+        "forma_acesso": forma if forma in FORMAS_ACESSO and not link else "Consulta pública",  # forma_de_acesso
+        "link": link,
         "movements": [],
         "last_query": None,
         "cadastro_extensao": {"em": hora_local(captura["recebida_em"]) if captura.get("recebida_em") else None,

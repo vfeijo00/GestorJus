@@ -65,6 +65,31 @@ def descrever_filtros(filtros: Optional[Mapping[str, Any]], rotulos: Mapping[str
     return " · ".join(partes)
 
 
+# --------------------------------------------------------------------------- resumo do Painel Geral
+
+_SEMANA = ("Segunda-feira", "Terça-feira", "Quarta-feira", "Quinta-feira", "Sexta-feira", "Sábado", "Domingo")
+_MESES = ("janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro",
+          "novembro", "dezembro")
+
+
+def _contar(n: int, um: str, varios: str) -> str:
+    return f"{n} {um if n == 1 else varios}"
+
+
+def resumo_do_dia(novas: int, processos: int, cnpjs: int, atencao: int, hoje: Optional[date] = None) -> tuple[str, str]:
+    """A data por extenso e a situação do escritório. `novas`: movimentações que ninguém viu, em `processos`
+    processos e `cnpjs` CNPJs. `atencao`: itens com alguma pendência, cada um contado uma vez."""
+    hoje = hoje or date.today()
+    data = f"{_SEMANA[hoje.weekday()]}, {hoje.day} de {_MESES[hoje.month - 1]}."
+    if not atencao:
+        return data, "Tudo em dia. Nenhuma novidade desde a última consulta."
+    onde = " e ".join(parte for n, parte in ((processos, _contar(processos, "processo", "processos")),
+                                            (cnpjs, _contar(cnpjs, "CNPJ", "CNPJs"))) if n)
+    novidades = f"{_contar(novas, 'movimentação nova', 'movimentações novas')} em {onde}." if novas \
+        else "Nenhuma movimentação nova."
+    return data, f"{novidades} {_contar(atencao, 'item pede', 'itens pedem')} atenção."
+
+
 # --------------------------------------------------------------------------- movimentações
 
 def unicas(fontes: Mapping[str, list[dict]]) -> list[dict]:

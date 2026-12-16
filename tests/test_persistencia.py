@@ -46,3 +46,19 @@ def test_cifrar_e_decifrar(monkeypatch):
 def test_chaves_sensiveis_sao_do_conjunto_cifrado():
     assert "email_sender_config" in persistencia.CHAVES_CIFRADAS
     assert "email_sender_config" in persistencia.CHAVES_USUARIO  # token do Gmail é pessoal
+
+
+def test_so_serializa_o_que_mudou(monkeypatch):
+    estado = {"sei_processes": [{"id": "a", "number": "1", "movements": []}]}
+    gravadas = []
+    monkeypatch.setattr(persistencia.db, "atualizar_estado", lambda e, d, chave, f, **k: gravadas.append((chave, f(None))))
+    for _ in range(2):  # a primeira grava; a segunda confere e guarda a impressão digital
+        assert persistencia.salvar_se_mudou(estado, "e", "u") == []
+    assert len(gravadas) == 1
+    original, vezes = persistencia.serializar, []
+    monkeypatch.setattr(persistencia, "serializar", lambda v: vezes.append(1) or original(v))
+    persistencia.salvar_se_mudou(estado, "e", "u")
+    assert not vezes and len(gravadas) == 1
+    estado["sei_processes"][0]["movements"].append({"descricao": "mudou lá dentro"})
+    persistencia.salvar_se_mudou(estado, "e", "u")
+    assert len(gravadas) == 2 and "mudou lá dentro" in gravadas[1][1]["dados_json"]

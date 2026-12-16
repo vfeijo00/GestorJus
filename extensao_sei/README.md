@@ -33,7 +33,7 @@ e o app busca de lá:
    ar, mais de 8 s), o popup diz que a conexão com o gestorjus falhou e oferece **Tentar de novo**, sem envio.
 4. **Enviar ao gestorjus** chama `extensao.receber_andamentos` (Data API do Supabase, esquema `extensao`),
    que confere o token e grava em `public.capturas_sei`. O texto enviado é o mesmo do **Copiar**.
-5. O app confere a caixa a cada 30 s (`gestorjus/regras/caixa_entrada.py`) e importa no processo de
+5. O app confere a caixa a cada 10 s (`gestorjus/regras/caixa_entrada.py`) e importa no processo de
    mesmo número (comparando só os dígitos). Sem processo cadastrado, a captura espera: entra quando o
    processo for cadastrado, ou é descartada em Configurações › Extensão do SEI.
 

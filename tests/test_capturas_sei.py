@@ -59,13 +59,25 @@ def test_cadastro_rapido_vira_processo_do_sei():
     processo = capturas_sei.processo_da_captura(captura)
     assert processo["number"] == "23106.000000/2023-00" and processo["org"] == "UnB"
     assert processo["tipo"] == "Ato de concentração"
-    assert processo["forma_acesso"] == "Restrito" and processo["link"].startswith("https://sei.unb.br/")
+    # A extensão diz "Restrito", mas restrito é só o que tem link cadastrado em Links de acesso.
+    assert processo["forma_acesso"] == "Consulta pública" and processo["link"].startswith("https://sei.unb.br/")
     assert processo["interessado"] == "Fulana de Tal" and processo["sistema_origem"] == "SEI"
     assert processo["detalhes"] == {"cliente": "Cliente X"}
     assert processo["cadastro_extensao"]["por"] == "Vinícius"
     # O mesmo id em todas as sessões que importarem a captura: todas gravam a mesma lista.
     assert processo["id"] == capturas_sei.processo_da_captura(captura)["id"] == "x3f2a9c1e77b"
     assert caixa_entrada.aplicar(processo, ler_andamentos(captura["texto"]), captura["recebida_em"]) == 5
+
+
+def test_restrito_e_so_com_link_de_acesso_cadastrado():
+    links = [{"processo": "1/2026", "link": "https://acesso/1"}, {"processo": None, "link": "https://acesso/geral"},
+             {"processo": "4/2026", "link": ""}]
+    forma = lambda **p: capturas_sei.forma_de_acesso(p, links)  # noqa: E731
+    assert forma(number="1/2026", link="", forma_acesso="Consulta pública") == "Restrito"  # vinculado pelo número
+    assert forma(number="2/2026", link="https://acesso/geral") == "Restrito"  # o link escolhido está cadastrado
+    assert forma(number="3/2026", link="https://sei/x", forma_acesso="Restrito") == "Consulta pública"
+    assert forma(number="4/2026", link="", forma_acesso="Restrito") == "Restrito"  # falta cadastrar o link
+    assert forma(number="5/2026") == ""
 
 
 def test_cadastro_rapido_desconfia_do_que_chega():

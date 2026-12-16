@@ -58,3 +58,12 @@ def test_campos_do_aviso_por_email():
     assert campos["ultima"] == "07/12/2026 – Min. A: Juntada de documento"
     sem_unidade = monitorados.campos_aviso({}, [{"Data": None, "Descrição": "X", "Unidade": "não informado"}])
     assert sem_unidade["ultima"] == "sem data – X"
+
+
+def test_resumo_do_dia():
+    assert monitorados.resumo_do_dia(5, 3, 0, 4, date(2026, 12, 16)) == (
+        "Quarta-feira, 16 de dezembro.", "5 movimentações novas em 3 processos. 4 itens pedem atenção.")
+    assert monitorados.resumo_do_dia(1, 0, 1, 1, HOJE)[1] == "1 movimentação nova em 1 CNPJ. 1 item pede atenção."
+    assert monitorados.resumo_do_dia(3, 1, 2, 3, HOJE)[1].startswith("3 movimentações novas em 1 processo e 2 CNPJs.")
+    assert monitorados.resumo_do_dia(0, 0, 0, 2, HOJE)[1] == "Nenhuma movimentação nova. 2 itens pedem atenção."
+    assert monitorados.resumo_do_dia(0, 0, 0, 0, HOJE)[1].startswith("Tudo em dia.")
